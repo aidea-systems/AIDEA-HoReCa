@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 import { Navigate, useParams } from 'react-router'
 
+import { Company } from '@/apps/group'
 import { useAccess, type AdminScreen, type GroupScreen } from '@/core/access'
 import { useOrg } from '@/core/context'
 
 import { NoAccess } from '../pages/NoAccess'
-import { NotBuiltYet } from '../pages/NotBuiltYet'
 import { NotFound } from '../pages/NotFound'
 
 /** "/" sends each persona to where the spec says they land (section 6). */
@@ -26,7 +26,7 @@ export function CompanyRoute() {
   const company = org.byId.get(companyId)
   if (company?.kind !== 'company') return <NotFound />
   if (!access.canOpenGroup('company', company.id)) return <NoAccess />
-  return <NotBuiltYet title={company.name} context={`${org.root.name} · Company`} phase={2} />
+  return <Company companyId={company.id} />
 }
 
 export function RequireAdmin({ screen, children }: { screen: AdminScreen; children: ReactNode }) {

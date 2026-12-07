@@ -4,6 +4,9 @@ import {
   costShift,
   countVariances,
   eventStockCover,
+  failedSince,
+  isAboveStandard,
+  isPromoterFlagged,
   noShowByWeekday,
   overdueWorkOrders,
   promoterStats,
@@ -50,6 +53,8 @@ export interface Exception {
   value?: number
   /** The record behind it, when there is one. */
   recordId?: string
+  /** The address parameter its screen opens the record with, when that is not `record`. */
+  recordParam?: string
   /** Set when only people who may do this are told, whatever else they may open. */
   requires?: { action: 'approve' | 'manage'; module: string }
 }
@@ -57,12 +62,10 @@ export interface Exception {
 /** Thresholds. Below them a finding stays on its own screen and out of the feed. */
 const LIMITS = {
   overdueWorkOrders: 3,
-  consumptionAbove: 0.1,
   varianceOfUsage: 0.05,
   varianceValue: 5,
   priceRise: 0.08,
   noShowRate: 0.1,
-  promoterNoShow: 0.35,
   stockCover: 0.9,
 }
 
@@ -123,7 +126,7 @@ export function listExceptions(world: DemoWorld): Exception[] {
       }
       /* Amenities used against the room standard. */
       for (const row of roomConsumption(world, unit.id)) {
-        if (row.expected < 50 || row.variance < LIMITS.consumptionAbove) continue
+        if (!isAboveStandard(row)) continue
         const item = world.stockItems.find((entry) => entry.unitId === unit.id && entry.key === row.itemKey)
         add({
           key: `${row.floor}:${row.itemKey}`,
@@ -157,13 +160,12 @@ export function listExceptions(world: DemoWorld): Exception[] {
     /* A failed import: the figures of the unit are going stale. */
     for (const integration of world.integrations) {
       if (integration.unitId !== unit.id || integration.status !== 'failed') continue
-      const failures = integration.runs.filter((run) => run.status === 'failed' && run.at > integration.lastSuccessAt)
       add({
         key: integration.kind,
         kind: 'import-failed',
         severity: 'critical',
         sentence: `${integration.kind === 'pos' ? 'POS' : capital(integration.kind)} import failed`,
-        at: failures.length > 0 ? new Date(Math.min(...failures.map((run) => run.at.getTime()))) : integration.lastSuccessAt,
+        at: failedSince(integration) ?? integration.lastSuccessAt,
         target: { kind: 'admin', screen: 'integrations' },
         fallback: { kind: 'unit', path: '' },
         category: 'operational',
@@ -241,12 +243,14 @@ export function listExceptions(world: DemoWorld): Exception[] {
           at: event.endsAt,
           target: { kind: 'unit', path: 'inventory' },
           category: 'operational',
+          // The record is the event's stock allocation, which Inventory opens from ?allocation=.
           recordId: event.id,
+          recordParam: 'allocation',
         })
       }
       /* A promoter whose guests do not turn up. */
       for (const stats of promoterStats(world, unit.id, asOf)) {
-        if (stats.registrations < 50 || stats.noShowRate < LIMITS.promoterNoShow) continue
+        if (!isPromoterFlagged(stats)) continue
         const promoter = club.promoters.find((entry) => entry.id === stats.promoterId)
         add({
           key: stats.promoterId,

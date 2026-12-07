@@ -2,9 +2,15 @@ import { BedDouble, CalendarDays, ConciergeBell, Layers, Ruler, SprayCan, Trendi
 
 import { sharedNav, sixGroups, type IndustryPack } from '@/core/packs'
 
+import { HOTEL_QUESTIONS } from './assistant'
+import { HOTEL_METRICS, HOTEL_MODULES } from './config'
+import { hotelRoutes } from './routes'
+
 /**
- * AIDEA Hotel. Phase 0 carries label, accent, terms and navigation (spec 5.2).
- * Home, metrics, module configuration, roles, assistant and routes arrive in Phase 5.
+ * AIDEA Hotel (spec 8.4): the nine industry screens of ./routes and the shared
+ * modules in hotel configuration. The hotel has no food-and-beverage screens of
+ * its own: its outlets, Navela Terrace and the Lobby Bar, open the Restaurant
+ * and Cafe applications from the sidebar.
  */
 export const hotelPack: IndustryPack = {
   id: 'hotel',
@@ -43,9 +49,9 @@ export const hotelPack: IndustryPack = {
     ],
   }),
   home: { widgets: [] },
-  metrics: [],
-  modules: {},
+  metrics: HOTEL_METRICS,
+  modules: HOTEL_MODULES,
   roles: [],
-  assistant: [],
-  routes: [],
+  assistant: HOTEL_QUESTIONS,
+  routes: hotelRoutes(),
 }

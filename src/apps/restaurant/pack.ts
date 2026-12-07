@@ -2,9 +2,14 @@ import { Armchair, BookOpen, CalendarDays, ChefHat, Thermometer } from 'lucide-r
 
 import { sharedNav, sixGroups, type IndustryPack } from '@/core/packs'
 
+import { RESTAURANT_QUESTIONS } from './assistant'
+import { RESTAURANT_METRICS, RESTAURANT_MODULES } from './config'
+import { restaurantRoutes } from './routes'
+
 /**
- * AIDEA Restaurant. Phase 0 carries label, accent, terms and navigation (spec 5.2).
- * The rest arrives in Phase 4. Navela Terrace, the hotel outlet, opens this same pack.
+ * AIDEA Restaurant (spec 8.6): the six industry screens of ./routes and every
+ * shared module in restaurant configuration. Navela Terrace, the hotel outlet,
+ * opens this same pack.
  */
 export const restaurantPack: IndustryPack = {
   id: 'restaurant',
@@ -38,9 +43,9 @@ export const restaurantPack: IndustryPack = {
     performance: [sharedNav.analytics(), sharedNav.finance(), sharedNav.reports()],
   }),
   home: { widgets: [] },
-  metrics: [],
-  modules: {},
+  metrics: RESTAURANT_METRICS,
+  modules: RESTAURANT_MODULES,
   roles: [],
-  assistant: [],
-  routes: [],
+  assistant: RESTAURANT_QUESTIONS,
+  routes: restaurantRoutes(),
 }

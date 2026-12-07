@@ -118,16 +118,19 @@ export function generateFinance(gen: Gen): void {
     const rng = gen.rng.fork(`finance/${unit.id}`)
     const days = recordedDays(gen, unit)
     const shares = COST_SHARE[unit.industry]
+    // Records start on the first day with revenue: the club's sales begin with its first recorded
+    // event, later than the sales history of the other units.
+    let firstRecorded = Infinity
+    for (const [time, amount] of days) if (amount > 0 && time < firstRecorded) firstRecorded = time
     // An ordinary day, with the season taken out, to fill the months before the records start.
     let total = 0
     let weight = 0
     for (const [time, amount] of days) {
-      if (time >= today.getTime()) continue
+      if (time < firstRecorded || time >= today.getTime()) continue
       total += amount
       weight += seasonOf(unit, new Date(time))
     }
     const ordinaryDay = weight > 0 ? total / weight : 0
-    const firstRecorded = Math.min(...days.keys())
 
     for (let back = 12; back >= 0; back--) {
       const month = startOfMonth(addMonths(today, -back))

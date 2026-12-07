@@ -1,7 +1,7 @@
 import { Blocks, Building2, ChartColumn, CornerLeftUp, LayoutDashboard, Network, Plug, TriangleAlert, UsersRound, type LucideIcon } from 'lucide-react'
 import { useLocation } from 'react-router'
 
-import { useAccess, type AdminScreen, type GroupScreen } from '@/core/access'
+import { ADMIN_SCREEN_LABELS, GROUP_SCREEN_LABELS, useAccess, type AdminScreen, type GroupScreen } from '@/core/access'
 import { CONTEXT_ICONS, isUnitNode, useCurrentContext, useOrg } from '@/core/context'
 import { usePacks } from '@/core/packs'
 import type { AccentToken } from '@/design/tokens/accent'
@@ -22,17 +22,17 @@ export interface ShellNavSection {
   items: ShellNavItem[]
 }
 
-const GROUP_ITEMS: { screen: Exclude<GroupScreen, 'company'>; label: string; href: string; icon: LucideIcon }[] = [
-  { screen: 'portfolio', label: 'Portfolio', href: '/group', icon: LayoutDashboard },
-  { screen: 'compare', label: 'Compare', href: '/group/compare', icon: ChartColumn },
-  { screen: 'exceptions', label: 'Exceptions', href: '/group/exceptions', icon: TriangleAlert },
+const GROUP_ITEMS: { screen: Exclude<GroupScreen, 'company'>; href: string; icon: LucideIcon }[] = [
+  { screen: 'portfolio', href: '/group', icon: LayoutDashboard },
+  { screen: 'compare', href: '/group/compare', icon: ChartColumn },
+  { screen: 'exceptions', href: '/group/exceptions', icon: TriangleAlert },
 ]
 
-const ADMIN_ITEMS: { screen: AdminScreen; label: string; icon: LucideIcon }[] = [
-  { screen: 'organization', label: 'Organization', icon: Network },
-  { screen: 'users', label: 'Users and roles', icon: UsersRound },
-  { screen: 'modules', label: 'Modules', icon: Blocks },
-  { screen: 'integrations', label: 'Integrations', icon: Plug },
+const ADMIN_ITEMS: { screen: AdminScreen; icon: LucideIcon }[] = [
+  { screen: 'organization', icon: Network },
+  { screen: 'users', icon: UsersRound },
+  { screen: 'modules', icon: Blocks },
+  { screen: 'integrations', icon: Plug },
 ]
 
 /**
@@ -84,7 +84,7 @@ export function useShellNavigation(): { sections: ShellNavSection[]; admin: Shel
   } else {
     const group = GROUP_ITEMS.filter((item) => access.canOpenGroup(item.screen)).map((item) => ({
       id: item.screen,
-      label: item.label,
+      label: GROUP_SCREEN_LABELS[item.screen],
       href: item.href,
       icon: item.icon,
       active: item.href === '/group' ? pathname === '/group' : pathname.startsWith(item.href),
@@ -105,7 +105,7 @@ export function useShellNavigation(): { sections: ShellNavSection[]; admin: Shel
 
   const adminItems = ADMIN_ITEMS.filter((item) => access.canOpenAdmin(item.screen)).map((item) => ({
     id: `admin-${item.screen}`,
-    label: item.label,
+    label: ADMIN_SCREEN_LABELS[item.screen],
     href: `/admin/${item.screen}`,
     icon: item.icon,
     active: pathname.startsWith(`/admin/${item.screen}`),

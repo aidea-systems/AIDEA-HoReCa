@@ -2,9 +2,15 @@ import { BookOpen, ClipboardList, Gem, Handshake, Music, ShieldAlert, Ticket } f
 
 import { sharedNav, sixGroups, type IndustryPack } from '@/core/packs'
 
+import { NIGHTCLUB_QUESTIONS } from './assistant'
+import { NIGHTCLUB_METRICS, NIGHTCLUB_MODULES } from './config'
+import { nightclubRoutes } from './routes'
+
 /**
- * AIDEA Nightclub. Phase 0 carries label, accent, terms and navigation (spec 5.2).
- * The rest arrives in Phase 6.
+ * AIDEA Nightclub (spec 8.7): the industry screens of ./routes (Tonight,
+ * events, guest lists, VIP tables, promoters, ticketing, security and the bar
+ * menu) and the shared modules in nightclub configuration. Every report and
+ * dashboard groups by business day, 18:00 to 06:00.
  */
 export const nightclubPack: IndustryPack = {
   id: 'nightclub',
@@ -48,9 +54,9 @@ export const nightclubPack: IndustryPack = {
     ],
   }),
   home: { widgets: [] },
-  metrics: [],
-  modules: {},
+  metrics: NIGHTCLUB_METRICS,
+  modules: NIGHTCLUB_MODULES,
   roles: [],
-  assistant: [],
-  routes: [],
+  assistant: NIGHTCLUB_QUESTIONS,
+  routes: nightclubRoutes(),
 }

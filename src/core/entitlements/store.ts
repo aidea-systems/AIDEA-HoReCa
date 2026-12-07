@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { getDisabledModules, setModuleEnabled } from '@/data/repositories'
 
@@ -9,6 +9,7 @@ export type ModuleState = 'enabled' | 'available' | 'planned'
 export const HOME_MODULE = 'home'
 
 const NONE: Record<string, string[]> = {}
+const ENTITLEMENTS_KEY = ['entitlements']
 
 /**
  * Which modules are switched off for which unit (spec 5.3, filter 2). Mutable
@@ -16,15 +17,21 @@ const NONE: Record<string, string[]> = {}
  * Everything a pack offers is on until it has been switched off.
  */
 export function useDisabledModules(): Record<string, string[]> {
-  const query = useQuery({ queryKey: ['entitlements'], queryFn: getDisabledModules, staleTime: Infinity })
-  return query.data ?? NONE
+  return useEntitlementsQuery().data ?? NONE
 }
 
-/** Switches a module on or off for one unit. The navigation follows. */
+/** The same read with its loading and error state, for the screen that edits it. */
+export function useEntitlementsQuery() {
+  return useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: getDisabledModules, staleTime: Infinity })
+}
+
+/** Switches a module on or off for one unit. The navigation follows at once. */
 export function useSetModuleEnabled() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ unitId, module, enabled }: { unitId: string; module: string; enabled: boolean }) =>
       module === HOME_MODULE ? getDisabledModules() : setModuleEnabled(unitId, module, enabled),
+    onSuccess: (disabled) => queryClient.setQueryData(ENTITLEMENTS_KEY, disabled),
   })
 }
 

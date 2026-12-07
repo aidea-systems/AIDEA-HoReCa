@@ -55,12 +55,16 @@ export interface RoomView {
   guest?: { reservationId: string; guestName: string; departure: Date }
   /** The next guest expected into the room today. */
   arrivingToday?: { reservationId: string; guestName: string; eta: Date }
+  /** The next reservation that holds the room, today or later. */
+  nextArrival?: { reservationId: string; guestName: string; arrival: Date }
 }
 
 export interface FrontDeskView {
   date: Date
   /** Expected today and not yet in. */
   arrivals: HotelReservationView[]
+  /** Everyone in the house, by room. */
+  inHouse: HotelReservationView[]
   /** In the house and due out today. */
   departures: HotelReservationView[]
   counts: { arrivalsDue: number; arrived: number; departuresDue: number; departed: number; inHouse: number; roomsReady: number }
@@ -69,13 +73,52 @@ export interface FrontDeskView {
   source: { name: string; importedAt: Date }
 }
 
+export type BillNumber = 1 | 2
+export type PaymentMethod = 'card' | 'cash' | 'bank transfer'
+
 export interface GuestBillView {
   reservation: HotelReservationView
-  lines: { id: string; date: Date; department: FolioDepartment; description: string; amount: number }[]
-  payments: { id: string; at: Date; method: 'card' | 'cash' | 'bank transfer'; amount: number; kind: 'deposit' | 'payment' }[]
+  lines: { id: string; date: Date; department: FolioDepartment; description: string; amount: number; bill: BillNumber }[]
+  payments: { id: string; at: Date; method: PaymentMethod; amount: number; kind: 'deposit' | 'payment'; bill: BillNumber }[]
   charges: number
   paid: number
   balance: number
+  /** One entry while the bill is whole, two once it has been split. */
+  bills: { bill: BillNumber; label: string; charges: number; paid: number; balance: number }[]
+  byDepartment: { department: FolioDepartment; amount: number }[]
+  /** Who issues the bill, for the preview. */
+  property: { name: string; company: string; address: string; city: string }
+}
+
+export interface RoomChoiceView {
+  id: string
+  number: string
+  floor: number
+  status: RoomStatus
+  /** Clean or inspected: a guest can go in now. */
+  ready: boolean
+  /** The room the reservation holds. */
+  held: boolean
+}
+
+export interface HousekeepingStaffView {
+  id: string
+  name: string
+  jobTitle: string
+  /** Rooms still to clean today. */
+  open: number
+  /** Rooms finished today. */
+  finished: number
+}
+
+export interface LostFoundView {
+  id: string
+  description: string
+  foundAt: Date
+  roomNumber?: string
+  finder: string
+  storage: string
+  status: 'stored' | 'returned' | 'disposed'
 }
 
 export interface HousekeepingTaskView {
@@ -88,10 +131,14 @@ export interface HousekeepingTaskView {
   type: 'checkout' | 'stayover'
   status: 'pending' | 'in-progress' | 'done' | 'inspected'
   priority: boolean
+  assigneeId?: string
   assigneeName?: string
   /** Assigned to the user the list was asked for. */
   mine: boolean
+  startedAt?: Date
   completedAt?: Date
+  /** The guest staying in the room, for a stayover clean. */
+  guestName?: string
   /** What one clean of this room is allowed to use. */
   standard: { itemKey: string; name: string; unit: string; qty: number }[]
   consumables?: Record<string, number>
@@ -197,9 +244,12 @@ function toTaskView(world: DemoWorld, hotel: HotelData, task: HousekeepingTask, 
     type: task.type,
     status: task.status,
     priority: task.priority,
+    assigneeId: assignee?.id,
     assigneeName: assignee?.name,
     mine: userId !== undefined && assignee?.userId === userId,
+    startedAt: task.startedAt,
     completedAt: task.completedAt,
+    guestName: task.type === 'stayover' ? hotel.reservations.find((entry) => entry.roomId === room.id && entry.status === 'in-house')?.guestName : undefined,
     standard: Object.entries(allowed).map(([itemKey, qty]) => {
       const item = world.stockItems.find((entry) => entry.unitId === hotel.unitId && entry.key === itemKey)
       return { itemKey, name: item?.name ?? itemKey, unit: item?.unit ?? 'pcs', qty }
@@ -228,16 +278,21 @@ export function getFrontDesk(unitId: string): Promise<FrontDeskView> {
     const occupied = hotel.rooms.filter((room) => room.status === 'occupied').length
     const outOfOrder = hotel.rooms.filter((room) => room.status === 'out-of-order').length
     const pms = world.integrations.find((integration) => integration.kind === 'pms' && integration.unitId === unitId)
+    const roomNumber = new Map(hotel.rooms.map((room) => [room.id, room.number]))
+    const inHouse = hotel.reservations
+      .filter((entry) => entry.status === 'in-house')
+      .sort((a, b) => (roomNumber.get(a.roomId ?? '') ?? '').localeCompare(roomNumber.get(b.roomId ?? '') ?? ''))
     return {
       date: today,
       arrivals: arrivals.map(view),
+      inHouse: inHouse.map(view),
       departures: departures.map(view),
       counts: {
         arrivalsDue: arrivals.length,
         arrived: arrivingToday.filter((entry) => entry.status === 'in-house' || entry.status === 'checked-out').length,
         departuresDue: departures.length,
         departed: leavingToday.filter((entry) => entry.status === 'checked-out').length,
-        inHouse: hotel.reservations.filter((entry) => entry.status === 'in-house').length,
+        inHouse: inHouse.length,
         roomsReady: hotel.rooms.filter(isReady).length,
       },
       rooms: { total: hotel.rooms.length, occupied, outOfOrder, occupancy: occupied / Math.max(1, hotel.rooms.length - outOfOrder) },
@@ -263,19 +318,51 @@ export function getGuestBill(reservationId: string): Promise<GuestBillView> {
   return read((world) => billOf(world, reservationId))
 }
 
+const BILL_LABELS: Record<BillNumber, string> = { 1: 'Bill A', 2: 'Bill B' }
+
 function billOf(world: DemoWorld, reservationId: string): GuestBillView {
   const { hotel, reservation } = reservationOf(world, reservationId)
+  const unit = unitOf(world, hotel.unitId)
   const lines = hotel.folioLines.filter((line) => line.reservationId === reservationId).sort((a, b) => a.date.getTime() - b.date.getTime())
   const payments = hotel.payments.filter((payment) => payment.reservationId === reservationId).sort((a, b) => a.at.getTime() - b.at.getTime())
   const charges = round2(sumOf(lines, (line) => line.amount))
   const paid = round2(sumOf(payments, (payment) => payment.amount))
+  const split = lines.some((line) => line.bill === 2) || payments.some((payment) => payment.bill === 2)
+  const bills = (split ? ([1, 2] as const) : ([1] as const)).map((bill) => {
+    const billCharges = round2(sumOf(lines.filter((line) => (line.bill ?? 1) === bill), (line) => line.amount))
+    const billPaid = round2(sumOf(payments.filter((payment) => (payment.bill ?? 1) === bill), (payment) => payment.amount))
+    return { bill, label: BILL_LABELS[bill], charges: billCharges, paid: billPaid, balance: round2(billCharges - billPaid) }
+  })
+  const departments = new Map<FolioDepartment, number>()
+  for (const line of lines) departments.set(line.department, (departments.get(line.department) ?? 0) + line.amount)
   return {
     reservation: toReservationView(hotel, reservation, charges - paid),
-    lines: lines.map(({ id, date, department, description, amount }) => ({ id, date, department, description, amount })),
-    payments: payments.map(({ id, at, method, amount, kind }) => ({ id, at, method, amount, kind })),
+    lines: lines.map(({ id, date, department, description, amount, bill }) => ({ id, date, department, description, amount, bill: bill ?? 1 })),
+    payments: payments.map(({ id, at, method, amount, kind, bill }) => ({ id, at, method, amount, kind, bill: bill ?? 1 })),
     charges,
     paid,
     balance: round2(charges - paid),
+    bills,
+    byDepartment: [...departments].map(([department, amount]) => ({ department, amount: round2(amount) })).sort((a, b) => b.amount - a.amount),
+    property: { name: unit.name, company: world.companies.find((company) => company.id === unit.companyId)?.name ?? unit.name, address: unit.address, city: unit.city },
+  }
+}
+
+function toRoomView(world: DemoWorld, hotel: HotelData, room: Room): RoomView {
+  const guest = hotel.reservations.find((entry) => entry.roomId === room.id && entry.status === 'in-house')
+  const expected = hotel.reservations.filter((entry) => entry.roomId === room.id && isExpected(entry) && entry.arrival >= world.today).sort((a, b) => a.arrival.getTime() - b.arrival.getTime())
+  const next = expected[0]
+  return {
+    id: room.id,
+    number: room.number,
+    floor: room.floor,
+    typeId: room.typeId,
+    typeName: hotel.roomTypes.find((type) => type.id === room.typeId)?.name ?? 'Room',
+    status: room.status,
+    outOfOrder: room.outOfOrder ? { ...room.outOfOrder } : undefined,
+    guest: guest ? { reservationId: guest.id, guestName: guest.guestName, departure: guest.departure } : undefined,
+    arrivingToday: next && sameDay(next.arrival, world.today) ? { reservationId: next.id, guestName: next.guestName, eta: next.eta } : undefined,
+    nextArrival: next ? { reservationId: next.id, guestName: next.guestName, arrival: next.arrival } : undefined,
   }
 }
 
@@ -283,21 +370,110 @@ function billOf(world: DemoWorld, reservationId: string): GuestBillView {
 export function listRooms(unitId: string): Promise<RoomView[]> {
   return read((world) => {
     const hotel = hotelOf(world, unitId)
-    return hotel.rooms.map((room) => {
-      const guest = hotel.reservations.find((entry) => entry.roomId === room.id && entry.status === 'in-house')
-      const next = hotel.reservations.find((entry) => entry.roomId === room.id && isExpected(entry) && sameDay(entry.arrival, world.today))
-      return {
-        id: room.id,
-        number: room.number,
-        floor: room.floor,
-        typeId: room.typeId,
-        typeName: hotel.roomTypes.find((type) => type.id === room.typeId)?.name ?? 'Room',
-        status: room.status,
-        outOfOrder: room.outOfOrder ? { ...room.outOfOrder } : undefined,
-        guest: guest ? { reservationId: guest.id, guestName: guest.guestName, departure: guest.departure } : undefined,
-        arrivingToday: next ? { reservationId: next.id, guestName: next.guestName, eta: next.eta } : undefined,
-      }
-    })
+    return hotel.rooms.map((room) => toRoomView(world, hotel, room))
+  })
+}
+
+export interface RoomDetailView extends RoomView {
+  /** Maintenance on the room, newest first. */
+  workOrders: { id: string; number: string; title: string; status: 'open' | 'in-progress' | 'waiting-parts' | 'done'; priority: 'low' | 'normal' | 'high' | 'urgent'; reportedAt: Date; dueAt: Date; overdue: boolean }[]
+  /** The latest cleans with what they used against the standard, newest first. */
+  cleans: { id: string; date: Date; type: 'checkout' | 'stayover'; status: HousekeepingTaskView['status']; attendant?: string; used: number; standard: number; items: { itemKey: string; name: string; used: number; standard: number }[] }[]
+  /** Recent and coming stays, newest first. */
+  stays: { reservationId: string; code: string; guestName: string; arrival: Date; departure: Date; status: HotelReservationStatus }[]
+  lostProperty: LostFoundView[]
+}
+
+/** One room with its maintenance, cleaning and stay history. */
+export function getRoom(roomId: string): Promise<RoomDetailView> {
+  return read((world, { asOf }) => {
+    const { hotel, room } = roomOf(world, roomId)
+    const names = new Map(world.stockItems.filter((item) => item.unitId === hotel.unitId).map((item) => [item.key, item.name]))
+    const standards = new Map(hotel.standards.filter((entry) => entry.roomTypeId === room.typeId).map((entry) => [entry.taskType, entry.items]))
+    const cleans = hotel.housekeeping
+      .filter((task) => task.roomId === room.id && task.consumables)
+      .sort((a, b) => (b.completedAt ?? b.date).getTime() - (a.completedAt ?? a.date).getTime())
+      .slice(0, 8)
+      .map((task) => {
+        const allowed = standards.get(task.type) ?? {}
+        const used = task.consumables ?? {}
+        const items = [...new Set([...Object.keys(allowed), ...Object.keys(used)])].map((itemKey) => ({ itemKey, name: names.get(itemKey) ?? itemKey, used: used[itemKey] ?? 0, standard: allowed[itemKey] ?? 0 }))
+        return {
+          id: task.id,
+          date: task.completedAt ?? task.date,
+          type: task.type,
+          status: task.status,
+          attendant: task.assigneeId ? world.employees.find((employee) => employee.id === task.assigneeId)?.name : undefined,
+          used: sumOf(items, (item) => item.used),
+          standard: sumOf(items, (item) => item.standard),
+          items,
+        }
+      })
+    const stays = hotel.reservations
+      .filter((entry) => entry.roomId === room.id && entry.status !== 'cancelled' && entry.status !== 'no-show')
+      .sort((a, b) => b.arrival.getTime() - a.arrival.getTime())
+      .filter((entry) => entry.arrival.getTime() <= world.today.getTime() + 14 * 86_400_000)
+      .slice(0, 8)
+      .map((entry) => ({ reservationId: entry.id, code: entry.code, guestName: entry.guestName, arrival: entry.arrival, departure: entry.departure, status: entry.status }))
+    return {
+      ...toRoomView(world, hotel, room),
+      workOrders: world.workOrders
+        .filter((order) => order.roomId === room.id)
+        .sort((a, b) => b.reportedAt.getTime() - a.reportedAt.getTime())
+        .map((order) => ({ id: order.id, number: order.number, title: order.title, status: order.status, priority: order.priority, reportedAt: order.reportedAt, dueAt: order.dueAt, overdue: order.status !== 'done' && order.dueAt < asOf })),
+      cleans,
+      stays,
+      lostProperty: hotel.lostFound
+        .filter((item) => item.roomId === room.id)
+        .map((item) => ({ id: item.id, description: item.description, foundAt: item.foundAt, roomNumber: room.number, finder: item.finder, storage: item.storage, status: item.status })),
+    }
+  })
+}
+
+/** One reservation, for a deep link from the front desk or a notification. */
+export function getHotelReservation(reservationId: string): Promise<HotelReservationView> {
+  return read((world) => {
+    const { hotel, reservation } = reservationOf(world, reservationId)
+    return toReservationView(hotel, reservation, balanceOf(hotel, reservation.id))
+  })
+}
+
+/** The rooms a reservation can be given: its room type, free for the whole stay. Ready rooms first. */
+export function listRoomChoices(reservationId: string): Promise<RoomChoiceView[]> {
+  return read((world) => {
+    const { hotel, reservation } = reservationOf(world, reservationId)
+    const from = reservation.status === 'in-house' ? world.today : reservation.arrival
+    return hotel.rooms
+      .filter((room) => room.typeId === reservation.roomTypeId && room.status !== 'out-of-order' && (room.id === reservation.roomId || isRoomFree(hotel, room.id, from, reservation.departure, reservation.id)))
+      .map((room) => ({ id: room.id, number: room.number, floor: room.floor, status: room.status, ready: isReady(room), held: room.id === reservation.roomId }))
+      .sort((a, b) => Number(b.held) - Number(a.held) || Number(b.ready) - Number(a.ready) || a.number.localeCompare(b.number))
+  })
+}
+
+/** The room attendants and supervisors who can be given a room, with today's load. */
+export function listHousekeepingStaff(unitId: string): Promise<HousekeepingStaffView[]> {
+  return read((world) => {
+    const hotel = hotelOf(world, unitId)
+    const today = hotel.housekeeping.filter((task) => sameDay(task.date, world.today))
+    return world.employees
+      .filter((employee) => employee.unitId === unitId && employee.department === 'Housekeeping' && /attendant|supervisor/i.test(employee.jobTitle) && !/laundry/i.test(employee.jobTitle))
+      .map((employee) => {
+        const own = today.filter((task) => task.assigneeId === employee.id)
+        const open = own.filter((task) => task.status === 'pending' || task.status === 'in-progress').length
+        return { id: employee.id, name: employee.name, jobTitle: employee.jobTitle, open, finished: own.length - open }
+      })
+      .sort((a, b) => a.jobTitle.localeCompare(b.jobTitle) || a.name.localeCompare(b.name))
+  })
+}
+
+/** Lost property, newest first. */
+export function listLostFound(unitId: string): Promise<LostFoundView[]> {
+  return read((world) => {
+    const hotel = hotelOf(world, unitId)
+    const numbers = new Map(hotel.rooms.map((room) => [room.id, room.number]))
+    return hotel.lostFound
+      .map((item) => ({ id: item.id, description: item.description, foundAt: item.foundAt, roomNumber: item.roomId ? numbers.get(item.roomId) : undefined, finder: item.finder, storage: item.storage, status: item.status }))
+      .sort((a, b) => b.foundAt.getTime() - a.foundAt.getTime())
   })
 }
 
@@ -425,7 +601,7 @@ export function createHotelReservation(input: NewHotelReservation): Promise<Hote
 }
 
 /** Checks a guest in: the reservation becomes in-house and the room occupied. */
-export function checkInGuest(reservationId: string, options: { by: string; roomId?: string }): Promise<HotelReservationView> {
+export function checkInGuest(reservationId: string, options: { by: string; roomId?: string; note?: string }): Promise<HotelReservationView> {
   return write((world, { now }) => {
     const { hotel, reservation } = reservationOf(world, reservationId)
     if (reservation.status === 'in-house') throw new ActionError(`${reservation.guestName} is already checked in.`)
@@ -443,20 +619,101 @@ export function checkInGuest(reservationId: string, options: { by: string; roomI
     reservation.roomId = room.id
     reservation.status = 'in-house'
     reservation.checkedInAt = now
-    reservation.history.push({ status: 'in-house', at: now, by: options.by, note: `Room ${room.number}` })
+    const note = options.note?.trim()
+    reservation.history.push({ status: 'in-house', at: now, by: options.by, note: note ? `Room ${room.number}. ${note}` : `Room ${room.number}` })
     room.status = 'occupied'
     return toReservationView(hotel, reservation, balanceOf(hotel, reservation.id))
   })
 }
 
+/** Confirms a booked reservation, cancels it, or marks a guest who never came as a no-show. The room is released. */
+export function setHotelReservationStatus(reservationId: string, status: 'confirmed' | 'cancelled' | 'no-show', options: { by: string; note?: string }): Promise<HotelReservationView> {
+  return write((world, { now }) => {
+    const { hotel, reservation } = reservationOf(world, reservationId)
+    if (!isExpected(reservation)) throw new ActionError(`This reservation is ${reservation.status.replace('-', ' ')} and cannot be changed.`)
+    if (reservation.status === status) throw new ActionError(`This reservation is already ${status}.`)
+    if (status === 'no-show' && reservation.arrival > world.today) throw new ActionError('A guest can be marked as a no-show from the day of arrival.')
+    reservation.status = status
+    reservation.history.push({ status, at: now, by: options.by, note: options.note?.trim() || undefined })
+    return toReservationView(hotel, reservation, balanceOf(hotel, reservation.id))
+  })
+}
+
+/** A departure clean for a room, for today. */
+function departureClean(world: DemoWorld, hotel: HotelData, room: Room, assigneeId: string | undefined, reservationId?: string): HousekeepingTask {
+  const task: HousekeepingTask = {
+    id: nextId(world, 'hk'),
+    unitId: hotel.unitId,
+    roomId: room.id,
+    date: world.today,
+    type: 'checkout',
+    status: 'pending',
+    assigneeId,
+    // Someone else is due into this room today.
+    priority: hotel.reservations.some((entry) => entry.roomId === room.id && isExpected(entry) && sameDay(entry.arrival, world.today)),
+    reservationId,
+  }
+  hotel.housekeeping.push(task)
+  return task
+}
+
+/** The demo housekeeper gets the room, so the next step of the walkthrough always has an owner. */
+function demoAttendant(world: DemoWorld, hotel: HotelData) {
+  const housekeeping = world.employees.filter((employee) => employee.unitId === hotel.unitId && employee.department === 'Housekeeping')
+  return housekeeping.find((employee) => employee.userId) ?? housekeeping.find((employee) => employee.jobTitle === 'Room attendant')
+}
+
+/**
+ * Moves a reservation to another room of its type. A guest who is already in
+ * the house leaves a room to clean behind.
+ */
+export function changeReservationRoom(reservationId: string, roomId: string, options: { by: string }): Promise<HotelReservationView> {
+  return write((world, { now }) => {
+    const { hotel, reservation } = reservationOf(world, reservationId)
+    if (!holdsRoom(reservation)) throw new ActionError(`This reservation is ${reservation.status.replace('-', ' ')}: its room cannot be changed.`)
+    const room = found(hotel.rooms.find((entry) => entry.id === roomId), 'The room')
+    if (room.id === reservation.roomId) throw new ActionError(`The reservation already holds room ${room.number}.`)
+    if (room.status === 'out-of-order') throw new ActionError(`Room ${room.number} is out of order.`)
+    const inHouse = reservation.status === 'in-house'
+    if (!isRoomFree(hotel, room.id, inHouse ? world.today : reservation.arrival, reservation.departure, reservation.id)) throw new ActionError(`Room ${room.number} is held for another guest on these nights.`)
+    if (inHouse && !isReady(room)) throw new ActionError(`Room ${room.number} is not ready: it is ${room.status.replace(/-/g, ' ')}.`)
+
+    const previous = reservation.roomId ? hotel.rooms.find((entry) => entry.id === reservation.roomId) : undefined
+    reservation.roomId = room.id
+    reservation.roomTypeId = room.typeId
+    if (inHouse) {
+      room.status = 'occupied'
+      if (previous) {
+        previous.status = 'dirty'
+        departureClean(world, hotel, previous, demoAttendant(world, hotel)?.id, reservation.id)
+      }
+    }
+    reservation.history.push({ status: reservation.status, at: now, by: options.by, note: previous ? `Moved from room ${previous.number} to room ${room.number}` : `Room ${room.number} assigned` })
+    return toReservationView(hotel, reservation, balanceOf(hotel, reservation.id))
+  })
+}
+
 /** Adds a charge to the guest bill. */
-export function addBillCharge(reservationId: string, charge: { department: FolioDepartment; description: string; amount: number; by: string }): Promise<GuestBillView> {
+export function addBillCharge(reservationId: string, charge: { department: FolioDepartment; description: string; amount: number; by: string; bill?: BillNumber }): Promise<GuestBillView> {
   return write((world, { now }) => {
     const { hotel, reservation } = reservationOf(world, reservationId)
     if (reservation.status !== 'in-house') throw new ActionError('Charges can be added only while the guest is in the house.')
     if (!(charge.amount > 0)) throw new ActionError('Enter an amount above zero.')
     if (!charge.description.trim()) throw new ActionError('Describe the charge.')
-    hotel.folioLines.push({ id: nextId(world, 'fl'), reservationId, date: now, department: charge.department, description: charge.description.trim(), amount: round2(charge.amount) })
+    hotel.folioLines.push({ id: nextId(world, 'fl'), reservationId, date: now, department: charge.department, description: charge.description.trim(), amount: round2(charge.amount), bill: charge.bill === 2 ? 2 : undefined })
+    return billOf(world, reservationId)
+  })
+}
+
+/** Splits a bill: moves charges to the second bill of the stay, or back to the first. */
+export function moveBillLines(reservationId: string, lineIds: string[], bill: BillNumber): Promise<GuestBillView> {
+  return write((world) => {
+    const { hotel, reservation } = reservationOf(world, reservationId)
+    if (reservation.status === 'cancelled' || reservation.status === 'no-show') throw new ActionError('This reservation is closed.')
+    const wanted = new Set(lineIds)
+    const lines = hotel.folioLines.filter((line) => line.reservationId === reservationId && wanted.has(line.id))
+    if (lines.length === 0) throw new ActionError('Choose at least one charge to move.')
+    for (const line of lines) line.bill = bill === 2 ? 2 : undefined
     return billOf(world, reservationId)
   })
 }
@@ -465,12 +722,20 @@ export function addBillCharge(reservationId: string, charge: { department: Folio
  * Records a payment on the guest bill. A plain entry on sample data: nothing is
  * charged to a card and no receipt is issued (spec 1).
  */
-export function recordBillPayment(reservationId: string, payment: { method: 'card' | 'cash' | 'bank transfer'; amount: number; by: string }): Promise<GuestBillView> {
+export function recordBillPayment(reservationId: string, payment: { method: PaymentMethod; amount: number; by: string; bill?: BillNumber }): Promise<GuestBillView> {
   return write((world, { now }) => {
     const { hotel, reservation } = reservationOf(world, reservationId)
     if (reservation.status === 'cancelled' || reservation.status === 'no-show') throw new ActionError('This reservation is closed.')
     if (!(payment.amount > 0)) throw new ActionError('Enter an amount above zero.')
-    hotel.payments.push({ id: nextId(world, 'pay'), reservationId, at: now, method: payment.method, amount: round2(payment.amount), kind: reservation.status === 'in-house' || reservation.status === 'checked-out' ? 'payment' : 'deposit' })
+    hotel.payments.push({
+      id: nextId(world, 'pay'),
+      reservationId,
+      at: now,
+      method: payment.method,
+      amount: round2(payment.amount),
+      kind: reservation.status === 'in-house' || reservation.status === 'checked-out' ? 'payment' : 'deposit',
+      bill: payment.bill === 2 ? 2 : undefined,
+    })
     return billOf(world, reservationId)
   })
 }
@@ -496,23 +761,115 @@ export function checkOutGuest(reservationId: string, options: { by: string }): P
       person.totalSpend = round2(person.totalSpend + sumOf(hotel.folioLines.filter((line) => line.reservationId === reservation.id), (line) => line.amount))
     }
 
-    // The demo housekeeper gets the room, so the next step of the walkthrough always has an owner.
-    const housekeeping = world.employees.filter((employee) => employee.unitId === hotel.unitId && employee.department === 'Housekeeping')
-    const attendant = housekeeping.find((employee) => employee.userId) ?? housekeeping.find((employee) => employee.jobTitle === 'Room attendant')
-    const task: HousekeepingTask = {
-      id: nextId(world, 'hk'),
-      unitId: hotel.unitId,
-      roomId: room.id,
-      date: world.today,
-      type: 'checkout',
-      status: 'pending',
-      assigneeId: attendant?.id,
-      // Someone else is due into this room today.
-      priority: hotel.reservations.some((entry) => entry.roomId === room.id && isExpected(entry) && sameDay(entry.arrival, world.today)),
-      reservationId: reservation.id,
-    }
-    hotel.housekeeping.push(task)
+    const task = departureClean(world, hotel, room, demoAttendant(world, hotel)?.id, reservation.id)
     return { reservation: toReservationView(hotel, reservation, balance), housekeepingTaskId: task.id }
+  })
+}
+
+function taskOf(world: DemoWorld, taskId: string): { hotel: HotelData; task: HousekeepingTask } {
+  for (const hotel of Object.values(world.hotels)) {
+    const task = hotel.housekeeping.find((entry) => entry.id === taskId)
+    if (task) return { hotel, task }
+  }
+  throw new NotFoundError('The housekeeping task')
+}
+
+function roomOf(world: DemoWorld, roomId: string): { hotel: HotelData; room: Room } {
+  for (const hotel of Object.values(world.hotels)) {
+    const room = hotel.rooms.find((entry) => entry.id === roomId)
+    if (room) return { hotel, room }
+  }
+  throw new NotFoundError('The room')
+}
+
+/** The supervisor gives a room to an attendant. */
+export function assignHousekeepingTask(taskId: string, employeeId: string): Promise<HousekeepingTaskView> {
+  return write((world) => {
+    const { hotel, task } = taskOf(world, taskId)
+    if (task.status === 'done' || task.status === 'inspected') throw new ActionError('This room has already been cleaned.')
+    const employee = found(world.employees.find((entry) => entry.id === employeeId && entry.unitId === hotel.unitId), 'The employee')
+    task.assigneeId = employee.id
+    return toTaskView(world, hotel, task)
+  })
+}
+
+/** The attendant starts on a room. */
+export function startHousekeepingTask(taskId: string): Promise<HousekeepingTaskView> {
+  return write((world, { now }) => {
+    const { hotel, task } = taskOf(world, taskId)
+    if (task.status !== 'pending') throw new ActionError('This room has already been started.')
+    task.status = 'in-progress'
+    task.startedAt = now
+    return toTaskView(world, hotel, task)
+  })
+}
+
+/** The supervisor inspects a cleaned room: it can be given to a guest. */
+export function inspectHousekeepingTask(taskId: string): Promise<HousekeepingTaskView> {
+  return write((world, { now }) => {
+    const { hotel, task } = taskOf(world, taskId)
+    if (task.status !== 'done') throw new ActionError(task.status === 'inspected' ? 'This room has already been inspected.' : 'The room has not been cleaned yet.')
+    const room = found(hotel.rooms.find((entry) => entry.id === task.roomId), 'The room')
+    task.status = 'inspected'
+    task.inspectedAt = now
+    if (room.status === 'dirty' || room.status === 'clean') room.status = 'inspected'
+    return toTaskView(world, hotel, task)
+  })
+}
+
+/** Takes a room out of order. Reservations that held it move to another room of the type where one is free. */
+export function setRoomOutOfOrder(roomId: string, options: { reason: string; by: string }): Promise<RoomView> {
+  return write((world, { now }) => {
+    const { hotel, room } = roomOf(world, roomId)
+    const reason = options.reason.trim()
+    if (!reason) throw new ActionError('Say why the room is out of order.')
+    if (room.status === 'out-of-order') throw new ActionError(`Room ${room.number} is already out of order.`)
+    if (room.status === 'occupied') throw new ActionError(`Room ${room.number} is occupied. Move the guest to another room first.`)
+    room.status = 'out-of-order'
+    room.outOfOrder = { since: now, reason }
+    for (const reservation of hotel.reservations) {
+      if (reservation.roomId !== room.id || !isExpected(reservation)) continue
+      const other = hotel.rooms.find((entry) => entry.typeId === room.typeId && entry.status !== 'out-of-order' && isRoomFree(hotel, entry.id, reservation.arrival, reservation.departure, reservation.id))
+      reservation.roomId = other?.id
+      reservation.history.push({ status: reservation.status, at: now, by: options.by, note: other ? `Moved to room ${other.number}: room ${room.number} is out of order` : `Room ${room.number} is out of order: no room assigned` })
+    }
+    // Today's clean of the room is no longer needed.
+    hotel.housekeeping = hotel.housekeeping.filter((task) => !(task.roomId === room.id && sameDay(task.date, world.today) && task.status === 'pending'))
+    return toRoomView(world, hotel, room)
+  })
+}
+
+/** Puts a room back in service: it needs a clean before a guest can have it. */
+export function returnRoomToService(roomId: string): Promise<RoomView> {
+  return write((world) => {
+    const { hotel, room } = roomOf(world, roomId)
+    if (room.status !== 'out-of-order') throw new ActionError(`Room ${room.number} is in service.`)
+    room.status = 'dirty'
+    room.outOfOrder = undefined
+    departureClean(world, hotel, room, undefined)
+    return toRoomView(world, hotel, room)
+  })
+}
+
+/** Registers something a guest left behind. */
+export function registerLostItem(input: { unitId: string; description: string; roomId?: string; storage?: string; by: string }): Promise<LostFoundView> {
+  return write((world, { now }) => {
+    const hotel = hotelOf(world, input.unitId)
+    const description = input.description.trim()
+    if (!description) throw new ActionError('Describe what was found.')
+    const room = input.roomId ? found(hotel.rooms.find((entry) => entry.id === input.roomId), 'The room') : undefined
+    const item = { id: nextId(world, 'lost'), description, foundAt: now, roomId: room?.id, finder: input.by, storage: input.storage?.trim() || 'Housekeeping office', status: 'stored' as const }
+    hotel.lostFound.push(item)
+    return { id: item.id, description, foundAt: now, roomNumber: room?.number, finder: item.finder, storage: item.storage, status: item.status }
+  })
+}
+
+/** A lost item goes back to its owner, or is disposed of. */
+export function setLostItemStatus(unitId: string, itemId: string, status: 'returned' | 'disposed'): Promise<void> {
+  return write((world) => {
+    const item = found(hotelOf(world, unitId).lostFound.find((entry) => entry.id === itemId), 'The lost item')
+    if (item.status !== 'stored') throw new ActionError(`This item has already been ${item.status}.`)
+    item.status = status
   })
 }
 
@@ -523,8 +880,7 @@ export function checkOutGuest(reservationId: string, options: { by: string }): P
  */
 export function completeHousekeepingTask(taskId: string, record: { by: string; consumables: Record<string, number>; checked?: string[]; issue?: string }): Promise<HousekeepingTaskView> {
   return write((world, { now }) => {
-    const hotel = found(Object.values(world.hotels).find((entry) => entry.housekeeping.some((task) => task.id === taskId)), 'The housekeeping task')
-    const task = found(hotel.housekeeping.find((entry) => entry.id === taskId), 'The housekeeping task')
+    const { hotel, task } = taskOf(world, taskId)
     if (task.status === 'done' || task.status === 'inspected') throw new ActionError('This room has already been completed.')
     const room = found(hotel.rooms.find((entry) => entry.id === task.roomId), 'The room')
     const unit = unitOf(world, hotel.unitId)

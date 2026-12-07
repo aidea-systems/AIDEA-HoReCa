@@ -35,22 +35,36 @@ function layTables(unit: SeedUnit): DiningTable[] {
   const tables: DiningTable[] = []
   let label = 1
   for (const area of unit.restaurant?.areas ?? []) {
-    const count = area.tables.length
-    const columns = count <= 4 ? count : Math.ceil(Math.sqrt(count * 1.8))
-    const rows = Math.ceil(count / columns)
-    area.tables.forEach((seats, index) => {
+    // A long table is drawn twice as wide as the others, so it takes two places of its row.
+    const spanOf = (seats: number) => (seats >= 6 ? 2 : 1)
+    const places = area.tables.reduce((total, seats) => total + spanOf(seats), 0)
+    const columns = places <= 4 ? places : Math.ceil(Math.sqrt(places * 1.8))
+    let row = 0
+    let column = 0
+    const placed = area.tables.map((seats) => {
+      const span = spanOf(seats)
+      if (column + span > columns) {
+        row += 1
+        column = 0
+      }
+      const place = { seats, row, centre: column + span / 2 }
+      column += span
+      return place
+    })
+    const rows = row + 1
+    for (const place of placed) {
       tables.push({
         id: `tbl-${unit.code}-${label}`,
         unitId: unit.id,
         areaId: area.id,
         label: `T${label++}`,
-        seats,
-        shape: seats >= 6 ? 'rect' : seats === 2 && area.id !== 'dining-room' ? 'round' : 'square',
-        x: Math.round(8 + (((index % columns) + 0.5) / columns) * 84),
-        y: Math.round(12 + ((Math.floor(index / columns) + 0.5) / rows) * 76),
+        seats: place.seats,
+        shape: place.seats >= 6 ? 'rect' : place.seats === 2 && area.id !== 'dining-room' ? 'round' : 'square',
+        x: Math.round(8 + (place.centre / columns) * 84),
+        y: Math.round(12 + ((place.row + 0.5) / rows) * 76),
         needsReset: false,
       })
-    })
+    }
   }
   return tables
 }
@@ -160,6 +174,12 @@ function buildRestaurant(gen: Gen, unit: SeedUnit): RestaurantData {
   const expected = new Set(todays.filter((entry) => entry.tableId).slice(-3))
   for (const reservation of todays) {
     const end = new Date(reservation.at.getTime() + reservation.durationMin * MINUTE)
+    if (!reservation.tableId && end <= anchor) {
+      // No table could be held and the time has passed: the booking was given up, so a finished service expects nobody.
+      reservation.status = 'cancelled'
+      reservation.history.push({ status: 'cancelled', at: new Date(reservation.at.getTime() - 60 * MINUTE), by: 'Reservations', note: 'No table could be held' })
+      continue
+    }
     if (reservation.at > anchor || expected.has(reservation) || !reservation.tableId) {
       if (reservation.status === 'booked' && reservation.at <= anchor) reservation.status = 'confirmed'
       continue
@@ -291,6 +311,7 @@ function buildRestaurant(gen: Gen, unit: SeedUnit): RestaurantData {
         at: minutesBefore(anchor, minutesAgo),
         valueC: index === excursionAt ? Math.round((watch.maxC + 1.4) * 10) / 10 : Math.round((mid + rng.float(-spread, spread)) * 10) / 10,
         by: signerOf(gen, rng, unit.id, equipment.location === 'Bar' || equipment.location === 'Cellar' ? 'Bar' : 'Kitchen'),
+        action: index === excursionAt ? 'Door seal reseated and the contents probed: all at 4 °C or below. Back in range at the next check.' : undefined,
       })
       minutesAgo += every + rng.int(-Math.round(every * 0.08), Math.round(every * 0.08))
     }

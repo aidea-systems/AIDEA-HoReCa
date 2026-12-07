@@ -1,6 +1,7 @@
 export * from './types'
 export * from './can'
 export * from './roles'
+export * from './describe'
 export * from './personas'
 export * from './session'
 export * from './navigation'

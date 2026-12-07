@@ -5,6 +5,7 @@
 export * from './state'
 export * from './tone'
 export * from './PageHeader'
+export * from './DefinitionPopover'
 export * from './KpiCard'
 export * from './ExceptionList'
 export * from './DataTable'

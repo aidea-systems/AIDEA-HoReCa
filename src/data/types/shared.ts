@@ -372,6 +372,8 @@ export interface ChecklistRunRecord {
   status: 'pending' | 'in-progress' | 'completed'
   assigneeId?: string
   completedAt?: Date
+  /** Who completed it, when that was recorded by name. */
+  completedBy?: string
   answers: Record<string, ChecklistAnswerRecord>
 }
 

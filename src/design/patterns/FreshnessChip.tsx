@@ -50,10 +50,14 @@ export function FreshnessChip({
   if (stale) parts.push('stale')
   if (completeness !== undefined && !missing) parts.push(`${Math.round(completeness * 100)}% complete`)
 
+  const text = parts.join(' · ')
+
   return (
     <span
       data-slot="freshness-chip"
       data-state={state}
+      // The chip never grows past its container, so the full text stays within reach when it is cut short.
+      title={text}
       className={cn(
         'inline-flex h-6 max-w-full items-center gap-1 rounded-md px-2 text-xs whitespace-nowrap text-foreground',
         failed ? 'bg-bad-soft' : stale || (incomplete && !missing) ? 'bg-warn-soft' : 'bg-surface-muted',
@@ -67,7 +71,7 @@ export function FreshnessChip({
         )}
         aria-hidden
       />
-      <span className="truncate">{parts.join(' · ')}</span>
+      <span className="truncate">{text}</span>
     </span>
   )
 }

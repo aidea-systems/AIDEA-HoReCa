@@ -2,9 +2,14 @@ import { BookOpen } from 'lucide-react'
 
 import { sharedNav, sixGroups, type IndustryPack } from '@/core/packs'
 
+import { CAFE_QUESTIONS } from './assistant'
+import { CAFE_METRICS, CAFE_MODULES } from './config'
+import { cafeRoutes } from './routes'
+
 /**
- * AIDEA Cafe. Phase 0 carries label, accent, terms and navigation (spec 5.2).
- * The rest arrives in Phase 3, where Cafe proves the shared modules.
+ * AIDEA Cafe (spec 8.5). Two screens of its own, Today and Menu; everything
+ * else is a shared module in cafe configuration. The three Mlin cafes and the
+ * hotel's Lobby Bar open this same application.
  */
 export const cafePack: IndustryPack = {
   id: 'cafe',
@@ -31,9 +36,10 @@ export const cafePack: IndustryPack = {
     performance: [sharedNav.analytics(), sharedNav.finance(), sharedNav.reports()],
   }),
   home: { widgets: [] },
-  metrics: [],
-  modules: {},
+  metrics: CAFE_METRICS,
+  modules: CAFE_MODULES,
+  // Role templates stay in core/access for now: "Manager" and "Employee" are held across applications.
   roles: [],
-  assistant: [],
-  routes: [],
+  assistant: CAFE_QUESTIONS,
+  routes: cafeRoutes(),
 }

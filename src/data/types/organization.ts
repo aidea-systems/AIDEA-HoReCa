@@ -70,6 +70,8 @@ export interface SeedUnit {
   seasonal?: boolean
   /** A cafe that also pours a short bar list (the hotel lobby bar). */
   barMenu?: boolean
+  /** Seats of a cafe. A restaurant counts its seats from its tables. */
+  seats?: number
   hotel?: SeedHotelFacts
   restaurant?: SeedRestaurantFacts
   nightclub?: SeedNightclubFacts

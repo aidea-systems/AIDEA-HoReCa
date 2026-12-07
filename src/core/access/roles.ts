@@ -5,14 +5,16 @@ import type { RoleTemplate } from './types'
  * roles move into each pack's `roles` when the packs are filled in.
  *
  * `modules` are module slugs (spec 5.4). 'home' is the home screen of a unit.
+ * `summary` is what Administration shows about the role (spec 8.8).
  */
 const ALL_GROUP = ['portfolio', 'compare', 'exceptions', 'company'] as const
 const ALL_ADMIN = ['organization', 'users', 'modules', 'integrations'] as const
 
-const manager = (id: string, label: string): RoleTemplate => ({
+const manager = (id: string, label: string, summary: string): RoleTemplate => ({
   id,
   label,
   kind: 'industry',
+  summary,
   modules: '*',
   categories: '*',
   actions: '*',
@@ -23,6 +25,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     id: 'owner',
     label: 'Owner',
     kind: 'platform',
+    summary: 'Everything below the place it is granted at, with the group layer and Administration.',
     modules: '*',
     categories: '*',
     actions: '*',
@@ -30,14 +33,16 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     admin: ALL_ADMIN,
   },
   {
-    // Must not see: operations screens, guest personal data, incidents.
+    // Must not see: operations screens, guest personal data, incidents. The exceptions
+    // feed is operational throughout, so it is absent for this role and never an empty page.
     id: 'finance',
     label: 'Finance',
     kind: 'platform',
+    summary: 'Financial figures and supplier terms, and approvals. No operations screens, guest data or incidents.',
     modules: ['finance', 'analytics', 'reports', 'revenue', 'ticketing', 'procurement'],
     categories: ['financial', 'supplier-terms'],
     actions: ['view', 'approve'],
-    group: ALL_GROUP,
+    group: ['portfolio', 'compare', 'company'],
     landing: ['finance'],
   },
   {
@@ -45,19 +50,21 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     id: 'employee',
     label: 'Employee',
     kind: 'platform',
+    summary: 'Own tasks and the schedule. Nothing else of the unit.',
     modules: ['tasks', 'team'],
     categories: ['operational'],
     actions: ['view', 'edit'],
     landing: ['tasks'],
   },
-  manager('general-manager', 'General Manager'),
-  manager('unit-manager', 'Manager'),
-  manager('venue-manager', 'Venue Manager'),
+  manager('general-manager', 'General Manager', 'Runs a hotel: every module and every kind of data of the property.'),
+  manager('unit-manager', 'Manager', 'Runs a cafe or restaurant: every module and every kind of data of the unit.'),
+  manager('venue-manager', 'Venue Manager', 'Runs a venue: every module and every kind of data, security incidents included.'),
   {
     // Must not see: finance, procurement, staff records.
     id: 'front-office',
     label: 'Front office',
     kind: 'industry',
+    summary: 'Reception: front desk, reservations, rooms and guests. No finance, procurement or staff records.',
     modules: ['front-desk', 'reservations', 'rooms', 'guests', 'tasks'],
     categories: ['operational', 'guest-personal'],
     actions: ['view', 'create', 'edit'],
@@ -68,6 +75,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     id: 'housekeeping',
     label: 'Housekeeping',
     kind: 'industry',
+    summary: 'Assigned rooms and tasks, on a phone.',
     modules: ['housekeeping', 'tasks'],
     categories: ['operational'],
     actions: ['view', 'edit'],
@@ -78,6 +86,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     id: 'kitchen',
     label: 'Kitchen',
     kind: 'industry',
+    summary: 'Kitchen, recipes and food safety. No guest contact data, no finance beyond food cost.',
     modules: ['kitchen', 'recipes', 'food-safety'],
     categories: ['operational'],
     actions: ['view', 'create', 'edit'],
@@ -88,6 +97,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     id: 'door',
     label: 'Door',
     kind: 'industry',
+    summary: 'Guest-list check-in at the door, on a phone.',
     modules: ['guest-lists'],
     categories: ['operational', 'guest-personal'],
     actions: ['view', 'edit'],
@@ -98,6 +108,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     id: 'promoter',
     label: 'Promoter',
     kind: 'industry',
+    summary: 'External. Own events and own guest lists only.',
     modules: ['promoters'],
     categories: ['operational'],
     actions: ['view', 'create'],

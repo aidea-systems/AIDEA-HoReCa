@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+
+import { expectSections, noHorizontalOverflow, shellReady, startAs, switchPersona, watch } from './helpers'
 
 const WIDTHS = [
   { name: 'desktop', width: 1440, height: 900 },
@@ -12,49 +14,9 @@ const PATTERNS = [
   'reservation-status-flow',
 ]
 
-/** Fails the test on any console error, page error, or request that leaves the application. */
-function watch(page: Page) {
-  const problems: string[] = []
-  page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(`console: ${message.text()}`)
-  })
-  page.on('pageerror', (error) => problems.push(`pageerror: ${error.message}`))
-  page.on('request', (request) => {
-    const url = new URL(request.url())
-    if (url.hostname !== 'localhost' && url.protocol !== 'data:' && url.protocol !== 'blob:') problems.push(`external request: ${request.url()}`)
-  })
-  return problems
-}
-
-async function switchPersona(page: Page, label: string) {
-  await page.locator('[data-slot="user-menu-trigger"]').click()
-  await page.getByRole('menuitem', { name: 'Switch persona' }).click()
-  await page.getByRole('menuitemradio', { name: new RegExp(`^${label}`) }).click()
-}
-
-/** The shell draws only after the organization has loaded (repositories are async). */
-const shellReady = (page: Page) => expect(page.locator('[data-slot="app-shell"]')).toBeVisible()
-
-const sectionLabels = (page: Page) =>
-  page.locator('[data-slot="sidebar"] nav[aria-label="Main"] section').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))
-
-/** Navigation sections of the sidebar, polled until they match. */
-const expectSections = (page: Page, expected: string[]) => expect.poll(() => sectionLabels(page)).toEqual(expected)
-
-async function noHorizontalOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-  expect(overflow, 'the page must not scroll sideways').toBeLessThanOrEqual(0)
-}
-
 test.beforeEach(async ({ page }) => {
-  // Start every test as the default persona, in the light theme.
-  await page.addInitScript(() => {
-    if (!sessionStorage.getItem('e2e-ready')) {
-      localStorage.clear()
-      localStorage.setItem('aidea-theme', JSON.stringify({ state: { preference: 'light' }, version: 0 }))
-      sessionStorage.setItem('e2e-ready', '1')
-    }
-  })
+  // Start every test signed in as the Group Owner, in the light theme.
+  await startAs(page, 'group-owner')
 })
 
 test('the application opens on the persona landing page with the honesty badge', async ({ page }) => {
@@ -161,8 +123,10 @@ test('search, notifications and the assistant respect the persona', async ({ pag
   await page.getByPlaceholder('Search the sample data').fill('milk')
   // Generated stock items: every cafe keeps whole milk, so the owner finds it more than once.
   await expect(page.getByRole('option', { name: /Whole milk/ }).first()).toBeVisible()
-  await page.getByPlaceholder('Search the sample data').fill('Bruno Jel')
-  await expect(page.getByRole('option', { name: /Bruno Jelić/ }).first()).toBeVisible()
+  // A person the seed names: employed at Sol and at Dim. (Promoters are not among the searched types, spec 5.5.)
+  await page.getByPlaceholder('Search the sample data').fill('Maja Hor')
+  await expect(page.getByRole('option', { name: /Maja Horvat.*Sol/ }).first()).toBeVisible()
+  await expect(page.getByRole('option', { name: /Maja Horvat.*Dim/ }).first()).toBeVisible()
   await page.keyboard.press('Escape')
 
   await page.locator('[data-slot="notifications-trigger"]').click()

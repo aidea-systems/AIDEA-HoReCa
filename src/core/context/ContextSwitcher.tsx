@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { useAccess } from '@/core/access/useAccess'
-import { usePacks } from '@/core/packs'
+import { industryName, usePacks } from '@/core/packs'
 import { cn } from '@/design/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/design/ui/popover'
 
@@ -87,7 +87,7 @@ export function ContextSwitcher() {
                 </span>
                 {isUnitNode(node) ? (
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {packs[node.industry].label.replace('AIDEA ', '')}
+                    {industryName(packs[node.industry])}
                     {node.kind === 'outlet' ? ' outlet' : ''}
                   </span>
                 ) : null}

@@ -10,6 +10,14 @@ describe('numbers', () => {
     expect(formatMoney(9840, { whole: true })).toBe('€9,840')
   })
 
+  it('writes a balance that rounds to nothing without a minus sign', () => {
+    // A bill paid in full can leave a floating-point remainder such as -1e-10.
+    expect(formatMoney(-0)).toBe('€0.00')
+    expect(formatMoney(9.5 - 9.5000000001)).toBe('€0.00')
+    expect(formatMoney(-0.4, { whole: true })).toBe('€0')
+    expect(formatMoney(-1.5)).toBe('-€1.50')
+  })
+
   it('writes shares and signed changes', () => {
     expect(formatPercent(0.742)).toBe('74%')
     expect(formatChange(0.042)).toBe('+4.2%')

@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, Info, Send, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
@@ -5,12 +6,14 @@ import { Link } from 'react-router'
 import { unitHref, useAccess } from '@/core/access/useAccess'
 import { useCurrentContext } from '@/core/context/current'
 import type { AssistantScript } from '@/core/packs'
-import { EmptyState, SkeletonText, StatusChip } from '@/design/patterns'
+import { DEFAULT_TERMS } from '@/core/terminology'
+import { EmptyState, ErrorState, LoadingRegion, Skeleton, SkeletonText, StatusChip } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
 import { Input } from '@/design/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/design/ui/sheet'
+import { listGroupAssistantAnswers, listUnitAssistantAnswers } from '@/data/repositories'
 
-import { STUB_GROUP_SCRIPTS, STUB_UNIT_SCRIPTS } from './stub-scripts'
+import { STUB_UNIT_SCRIPTS } from './stub-scripts'
 
 type Message =
   | { id: number; from: 'user'; text: string }
@@ -21,8 +24,10 @@ const FREE_TEXT_REPLY = 'This demo answers the suggested questions only.'
 
 /**
  * Right-side panel with scripted sample answers (spec 5.5). It offers up to
- * four suggested questions from the current pack. A question whose report the
- * persona may not open is not offered.
+ * four suggested questions at a time: from the current pack inside a unit,
+ * about the group everywhere else. A question whose report the persona may not
+ * open, or whose kind of data they may not see, is not offered; one that has
+ * been asked makes room for the next.
  */
 export function AssistantPanel() {
   const context = useCurrentContext()
@@ -43,19 +48,53 @@ export function AssistantPanel() {
   }, [messages.length, thinking])
 
   const inUnit = context.kind === 'unit'
-  const scripts = inUnit ? (context.pack?.assistant.length ? context.pack.assistant : STUB_UNIT_SCRIPTS) : STUB_GROUP_SCRIPTS
+  // Outside a unit the answers are about the group. They are worked out from the same
+  // sample data as the group screens, so they are read only when the panel is opened.
+  const groupAnswers = useQuery({
+    queryKey: ['assistant', 'group'],
+    queryFn: listGroupAssistantAnswers,
+    enabled: open && !inUnit && access.canOpenGroup('portfolio'),
+  })
+  // Inside a unit the pack owns the questions; their answers are read from the unit's
+  // sample data and joined by id. A pack without questions yet keeps the stand-ins.
+  const questions = inUnit ? (context.pack?.assistant ?? []) : []
+  const person = context.pack?.terms.person
+  const unitAnswers = useQuery({
+    queryKey: ['assistant', 'unit', context.node.id],
+    queryFn: () => listUnitAssistantAnswers(context.node.id, { person: person ?? DEFAULT_TERMS.person }),
+    enabled: open && inUnit && questions.length > 0,
+  })
+  const answers = inUnit && questions.length > 0 ? unitAnswers : groupAnswers
+  const scripts: AssistantScript[] = !inUnit
+    ? (groupAnswers.data ?? [])
+    : questions.length === 0
+      ? STUB_UNIT_SCRIPTS
+      : questions.flatMap((question) => {
+          const answer = unitAnswers.data?.find((entry) => entry.id === question.id)
+          return answer ? [{ ...question, answer: answer.answer, period: answer.period, sources: answer.sources, completeness: answer.completeness }] : []
+        })
+  // A question that has been asked makes room for the next one: four are offered at a time.
+  const asked = new Set(messages.flatMap((message) => ('script' in message ? [message.script.id] : [])))
   const suggestions = scripts
     .flatMap((script) => {
+      if (asked.has(script.id)) return []
       if (inUnit) {
+        if (script.category && !access.canSee(script.category, context.node.id)) return []
+        if (script.requires && !access.can(script.requires.action, { type: 'module', module: script.requires.module }, context.node.id)) return []
+        const tab = script.reportTab ? `?tab=${encodeURIComponent(script.reportTab)}` : ''
         return access.canOpenUnitPath(context.node.id, script.reportPath)
-          ? [{ script, reportHref: unitHref(context.node.id, script.reportPath) }]
+          ? [{ script, reportHref: `${unitHref(context.node.id, script.reportPath)}${tab}` }]
           : []
       }
       const screen = script.reportPath === '' ? 'portfolio' : script.reportPath
       if (screen !== 'portfolio' && screen !== 'compare' && screen !== 'exceptions') return []
+      if (script.category && !access.can('view', { type: 'data', category: script.category })) return []
       return access.canOpenGroup(screen) ? [{ script, reportHref: script.reportPath ? `/group/${script.reportPath}` : '/group' }] : []
     })
     .slice(0, 4)
+  const scripted = inUnit && questions.length === 0
+  const suggestionsPending = !scripted && answers.isLoading
+  const suggestionsFailed = !scripted && answers.isError
 
   const append = (key: string, message: Message) =>
     setConversations((current) => ({ ...current, [key]: [...(current[key] ?? []), message] }))
@@ -154,7 +193,20 @@ export function AssistantPanel() {
             </div>
           ) : null}
 
-          {suggestions.length > 0 ? (
+          {suggestionsPending ? (
+            <LoadingRegion label="Loading suggested questions" className="space-y-1.5">
+              {Array.from({ length: 4 }, (_, index) => (
+                <Skeleton key={index} className="h-9 w-full rounded-lg" />
+              ))}
+            </LoadingRegion>
+          ) : suggestionsFailed ? (
+            <ErrorState
+              size="sm"
+              title="The suggested questions could not be loaded"
+              message="Nothing was lost. Try again to read the sample answers."
+              onRetry={() => void answers.refetch()}
+            />
+          ) : suggestions.length > 0 ? (
             <div className="space-y-2">
               <p className="text-xs font-medium text-muted-foreground">Suggested questions</p>
               <ul className="space-y-1.5">

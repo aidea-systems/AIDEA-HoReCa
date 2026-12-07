@@ -35,6 +35,11 @@ export interface ChecklistRunProps extends AsyncStateProps {
   submitLabel?: string
   /** When set, the run is finished and read-only. */
   completion?: ChecklistCompletion
+  /**
+   * Any part of the list may be submitted: a stock count of some of the items.
+   * One answered step is enough, and no step is marked as optional.
+   */
+  partial?: boolean
   className?: string
 }
 
@@ -56,6 +61,7 @@ export function ChecklistRun({
   onSubmit,
   submitLabel = 'Complete checklist',
   completion,
+  partial = false,
   status,
   empty,
   error,
@@ -101,9 +107,9 @@ export function ChecklistRun({
 
   const readOnly = Boolean(completion)
   const doneCount = items.filter((item) => isChecklistItemDone(item, answers[item.id])).length
-  const requiredLeft = items.filter(
-    (item) => item.required !== false && !isChecklistItemDone(item, answers[item.id]),
-  ).length
+  const requiredLeft = partial
+    ? Number(doneCount === 0)
+    : items.filter((item) => item.required !== false && !isChecklistItemDone(item, answers[item.id])).length
   const flagged = items.filter((item) => isOutOfRange(item, answers[item.id])).length
   const progress = Math.round((doneCount / items.length) * 100)
 
@@ -163,7 +169,7 @@ export function ChecklistRun({
                 const controlId = `${baseId}-${item.id}`
                 const done = isChecklistItemDone(item, answer)
                 const outOfRange = isOutOfRange(item, answer)
-                const optional = item.required === false
+                const optional = !partial && item.required === false
                 const kind = item.kind ?? 'check'
 
                 const text = (
@@ -242,9 +248,13 @@ export function ChecklistRun({
         ) : (
           <>
             <p className="text-sm text-muted-foreground" aria-live="polite">
-              {requiredLeft === 0
-                ? 'All required steps are done.'
-                : `${requiredLeft} required ${requiredLeft === 1 ? 'step' : 'steps'} left`}
+              {partial
+                ? doneCount === 0
+                  ? 'Nothing entered yet.'
+                  : `${doneCount} of ${items.length} entered. The rest stays as it is.`
+                : requiredLeft === 0
+                  ? 'All required steps are done.'
+                  : `${requiredLeft} required ${requiredLeft === 1 ? 'step' : 'steps'} left`}
             </p>
             {onSubmit ? (
               <Button onClick={onSubmit} disabled={requiredLeft > 0} className="max-md:h-11 max-md:w-full max-md:text-base">

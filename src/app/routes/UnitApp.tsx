@@ -1,15 +1,17 @@
+import { useMemo } from 'react'
 import { Navigate, useParams, useRoutes } from 'react-router'
 
 import { rolesAt, useAccess } from '@/core/access'
 import { isUnitNode, scopeOf, unitDisplayName, useOrg, type OrgNodeView } from '@/core/context'
 import { usePacks, type IndustryPack, type NavItem } from '@/core/packs'
 import { useTerms } from '@/core/terminology'
+import { moduleRoutes } from '@/modules/routes'
 
 import { NoAccess } from '../pages/NoAccess'
 import { NotBuiltYet } from '../pages/NotBuiltYet'
 import { NotFound } from '../pages/NotFound'
 
-/** Shared module slugs (spec 5.4). They are built in Phase 3; the rest follow their industry. */
+/** Shared module slugs (spec 5.4). They exist since Phase 3 and open once the unit's pack configures them; the rest follow their industry. */
 const SHARED_MODULES = new Set([
   'inventory', 'procurement', 'recipes', 'team', 'maintenance', 'guests',
   'marketing', 'tasks', 'finance', 'analytics', 'reports', 'feedback',
@@ -49,8 +51,10 @@ function PendingScreen({ unit, pack, item }: { unit: OrgNodeView; pack: Industry
 }
 
 function UnitRoutes({ unit, pack, item }: { unit: OrgNodeView; pack: IndustryPack; item: NavItem }) {
-  // Industry-only screens come from the pack. Shared module routes join here in Phase 3.
-  return useRoutes([...pack.routes, { path: '*', element: <PendingScreen unit={unit} pack={pack} item={item} /> }])
+  // Industry-only screens come from the pack; the shared modules are mounted with the
+  // pack's configuration. A screen of an application that is not built yet says so.
+  const routes = useMemo(() => [...pack.routes, ...moduleRoutes(pack.modules)], [pack])
+  return useRoutes([...routes, { path: '*', element: <PendingScreen unit={unit} pack={pack} item={item} /> }])
 }
 
 /**

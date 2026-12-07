@@ -90,6 +90,7 @@ export const SEED_UNITS: SeedUnit[] = [
     departments: ['Management', 'Bar'],
     itemsPerDay: 340,
     barMenu: true,
+    seats: 38,
   },
   {
     id: 'mlin-centar',
@@ -105,6 +106,7 @@ export const SEED_UNITS: SeedUnit[] = [
     departments: CAFE_DEPARTMENTS,
     // Busiest of the three.
     itemsPerDay: 980,
+    seats: 64,
   },
   {
     id: 'mlin-jarun',
@@ -119,6 +121,7 @@ export const SEED_UNITS: SeedUnit[] = [
     closes: 20,
     departments: CAFE_DEPARTMENTS,
     itemsPerDay: 690,
+    seats: 52,
   },
   {
     id: 'mlin-maksimir',
@@ -133,6 +136,7 @@ export const SEED_UNITS: SeedUnit[] = [
     closes: 20,
     departments: CAFE_DEPARTMENTS,
     itemsPerDay: 610,
+    seats: 44,
   },
   {
     id: 'sol',

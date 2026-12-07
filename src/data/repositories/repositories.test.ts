@@ -4,10 +4,12 @@ import { configureDemoStore, getWorld, resetWorld } from '../store'
 import {
   ActionError,
   addBillCharge,
+  addToWaitlist,
   approvePurchaseOrder,
   checkInGuest,
   checkInGuestListEntry,
   checkOutGuest,
+  completeCleaningTask,
   completeHousekeepingTask,
   createHotelReservation,
   createRestaurantReservation,
@@ -15,12 +17,15 @@ import {
   findGuestListEntries,
   getDisabledModules,
   getFloorPlan,
+  getFoodSafety,
   getFrontDesk,
   getGuestBill,
+  getKitchenBoard,
   getOrganization,
   getRoomConsumption,
   getStockCountSheet,
   getTonight,
+  leaveWaitlist,
   listExceptions,
   listHotelReservations,
   listHousekeepingTasks,
@@ -33,16 +38,26 @@ import {
   listStockCounts,
   listStockItems,
   listUnitAttention,
+  listWaitlist,
   listWorkOrders,
+  markTableReset,
+  moveParty,
   onDemoDataChanged,
   recordBillPayment,
+  recordKitchenWaste,
+  recordProduction,
   recordStockCount,
+  recordTemperature,
+  releaseTable,
   reportIncident,
   reportMaintenanceFault,
   resetDemoData,
   searchEntities,
   seatReservation,
+  seatWalkIn,
   setModuleEnabled,
+  setPrepTaskDone,
+  setReservationStatus,
 } from './index'
 
 /** The spec's example moment: Saturday 19 December 2026, 21:00. Dinner is on and the club is open. */
@@ -141,7 +156,7 @@ describe('search finds sample guests, items, reservations and events', () => {
     if (!event) throw new Error('No event tonight')
     const results = await searchEntities(event.name)
     expect(results.filter((result) => result.type === 'event').map((result) => result.title)).toContain(event.name)
-    expect(results.find((result) => result.type === 'event')).toMatchObject({ unitId: 'klub-orbita', target: { kind: 'unit', path: 'events' } })
+    expect(results.find((result) => result.type === 'event' && result.id === event.id)).toMatchObject({ unitId: 'klub-orbita', target: { kind: 'unit', path: `events/${event.id}` } })
   })
 
   it('suppliers, employees and work orders too', async () => {
@@ -302,6 +317,147 @@ describe('demo actions (spec 7.5)', () => {
     await expect(seatReservation(created.id, { by: 'Maja Horvat' })).rejects.toThrow(/already seated/)
     // Outside service hours there is nothing to book.
     await expect(createRestaurantReservation({ unitId: 'sol', guestName: 'Late Guest', partySize: 2, at: new Date(2026, 11, 20, 16, 30), by: 'Maja Horvat' })).rejects.toThrow(/not serving/)
+  })
+
+  it('release the table: the reservation is completed, the covers stay counted and the table waits for its reset', async () => {
+    const by = 'Maja Horvat'
+    const created = await createRestaurantReservation({ unitId: 'sol', guestName: 'Iva Marić', partySize: 2, at: new Date(2026, 11, 19, 21, 15), by })
+    const before = await getFloorPlan('sol')
+    // Saturday at nine the room is full: the party takes the table held for it, or one that has just been cleared.
+    const table = before.tables.find((entry) => entry.id === created.tableId && entry.status !== 'occupied') ?? before.tables.find((entry) => entry.status !== 'occupied' && entry.seats >= 2)
+    if (!table) throw new Error('No table to seat the party at')
+    await seatReservation(created.id, { by, tableId: table.id })
+
+    const floor = await releaseTable({ unitId: 'sol', tableId: table.id, by })
+    expect(floor.tables.find((entry) => entry.id === table.id)).toMatchObject({ status: 'needs-reset', party: undefined })
+    expect(floor.covers.seated).toBe(before.covers.seated)
+    expect(floor.covers.today).toBe(before.covers.today + 2)
+    const after = (await listRestaurantReservations('sol')).find((reservation) => reservation.id === created.id)
+    expect(after?.status).toBe('completed')
+    expect(after?.history.map((event) => event.status)).toEqual(['confirmed', 'seated', 'completed'])
+
+    await expect(releaseTable({ unitId: 'sol', tableId: table.id, by })).rejects.toThrow(/Nobody is seated/)
+    // A table that was not laid again cannot take a walk-in; once it is reset it can.
+    await expect(seatWalkIn({ unitId: 'sol', tableId: table.id, partySize: 2, by })).rejects.toThrow(/not been reset/)
+    expect((await markTableReset({ unitId: 'sol', tableId: table.id })).tables.find((entry) => entry.id === table.id)?.status).not.toBe('needs-reset')
+  })
+
+  it('a reservation moves on only by the steps that make sense, and seating always chooses a table', async () => {
+    const by = 'Maja Horvat'
+    const later = await createRestaurantReservation({ unitId: 'sol', guestName: 'Petar Knežević', partySize: 4, at: new Date(2026, 11, 19, 22, 0), by })
+    await expect(setReservationStatus(later.id, 'seated', { by })).rejects.toThrow(/floor plan/)
+    await expect(setReservationStatus(later.id, 'completed', { by })).rejects.toThrow(/cannot become completed/)
+    // Not due until 22:00: it cannot be a no-show at 21:00.
+    await expect(setReservationStatus(later.id, 'no-show', { by })).rejects.toThrow(/not due until 22:00/)
+    const cancelled = await setReservationStatus(later.id, 'cancelled', { by, note: 'Guest called' })
+    expect(cancelled).toMatchObject({ status: 'cancelled', tableId: undefined })
+    expect(cancelled.history.at(-1)).toMatchObject({ status: 'cancelled', by, note: 'Guest called' })
+    await expect(seatReservation(later.id, { by })).rejects.toThrow(/cancelled and cannot be seated/)
+  })
+
+  it('a walk-in and a party from the waitlist are seated at a free table; a move frees the first one for a reset', async () => {
+    const by = 'Maja Horvat'
+    // Saturday at nine no table is free: two parties with nobody booked after them leave, and their tables are laid again.
+    const leaving = (await getFloorPlan('sol')).tables.filter((entry) => entry.status === 'occupied' && !entry.next).slice(0, 2)
+    for (const table of leaving) {
+      await releaseTable({ unitId: 'sol', tableId: table.id, by })
+      await markTableReset({ unitId: 'sol', tableId: table.id })
+    }
+    const before = await getFloorPlan('sol')
+    const [first, second] = before.tables.filter((entry) => leaving.some((table) => table.id === entry.id)).sort((a, b) => a.seats - b.seats)
+    if (!first || !second) throw new Error('Two tables are needed')
+    expect([first.status, second.status]).toEqual(['free', 'free'])
+
+    const waiting = await addToWaitlist({ unitId: 'sol', guestName: 'Dora Vuković', partySize: 2, quotedMin: 20 })
+    expect(waiting).toMatchObject({ status: 'waiting', waitedMin: 0 })
+    expect((await listWaitlist('sol')).find((entry) => entry.id === waiting.id)?.position).toBeGreaterThanOrEqual(1)
+
+    const seated = await seatWalkIn({ unitId: 'sol', tableId: first.id, partySize: 9, waitlistId: waiting.id, by })
+    // The party size is the waitlist's, not the one typed.
+    expect(seated.tables.find((entry) => entry.id === first.id)).toMatchObject({ status: 'occupied', party: { guestName: 'Dora Vuković', partySize: 2 } })
+    expect(seated.covers.seated).toBe(before.covers.seated + 2)
+    expect((await listWaitlist('sol')).find((entry) => entry.id === waiting.id)).toMatchObject({ status: 'seated', position: undefined })
+    await expect(seatWalkIn({ unitId: 'sol', tableId: first.id, partySize: 2, by })).rejects.toThrow(/occupied/)
+    await expect(seatWalkIn({ unitId: 'sol', tableId: second.id, partySize: second.seats + 1, by })).rejects.toThrow(/seats/)
+
+    const moved = await moveParty({ unitId: 'sol', fromTableId: first.id, toTableId: second.id, by })
+    expect(moved.tables.find((entry) => entry.id === second.id)).toMatchObject({ status: 'occupied', party: { guestName: 'Dora Vuković' } })
+    expect(moved.tables.find((entry) => entry.id === first.id)?.status).toBe('needs-reset')
+    expect(moved.covers.seated).toBe(before.covers.seated + 2)
+
+    const gone = await addToWaitlist({ unitId: 'sol', guestName: 'Luka Babić', partySize: 3, quotedMin: 30 })
+    expect(await leaveWaitlist('sol', gone.id)).toMatchObject({ status: 'left' })
+  })
+
+  it('the kitchen ticks prep off, records a batch and records waste, which leaves stock at cost', async () => {
+    const by = 'Ivan Kovač'
+    const board = await getKitchenBoard('sol')
+    expect(board.stations.map((station) => station.name)).toEqual(['Hot line', 'Grill', 'Cold kitchen', 'Pastry'])
+    expect(board.total).toBe(board.stations.reduce((sum, station) => sum + station.total, 0))
+    // Counts only: the kitchen is told how many guests are booked, never who they are.
+    expect(board.covers.map((entry) => entry.service)).toEqual(['Lunch', 'Dinner'])
+
+    // By nine in the evening the prep is done: one task is opened again, then ticked off.
+    const task = board.stations.flatMap((station) => station.tasks)[0]
+    expect(await setPrepTaskDone('sol', task.id, false, by)).toMatchObject({ done: false, doneBy: undefined })
+    const reopened = await getKitchenBoard('sol')
+    expect(reopened.done).toBe(board.done - (task.done ? 1 : 0))
+    expect(await setPrepTaskDone('sol', task.id, true, by)).toMatchObject({ done: true, doneBy: by })
+    expect((await getKitchenBoard('sol')).done).toBe(reopened.done + 1)
+
+    const batch = board.batches[0]
+    expect(await recordProduction({ unitId: 'sol', recipeId: batch.id, portions: 24, by })).toEqual({ recipeName: batch.name, portions: 24 })
+    expect((await getKitchenBoard('sol')).production[0]).toMatchObject({ recipe: { id: batch.id }, portions: 24, by })
+
+    const item = (await listStockItems('sol')).find((entry) => board.ingredients.some((ingredient) => ingredient.id === entry.id) && entry.onHand >= 3)
+    if (!item) throw new Error('No perishable item on hand')
+    const waste = await recordKitchenWaste({ unitId: 'sol', itemId: item.id, qty: 0.5, reason: 'Past its date', by })
+    expect(waste.itemName).toBe(item.name)
+    const after = await getKitchenBoard('sol')
+    expect(after.waste[0]).toMatchObject({ item: { id: item.id }, qty: 0.5, reason: 'Past its date', by, value: waste.value })
+    expect(after.wasteValue).toBeCloseTo(board.wasteValue + waste.value, 2)
+    expect((await listStockItems('sol')).find((entry) => entry.id === item.id)?.onHand).toBeCloseTo(item.onHand - 0.5, 2)
+    await expect(recordKitchenWaste({ unitId: 'sol', itemId: item.id, qty: 1_000_000, reason: 'Spoiled', by })).rejects.toThrow(/on hand/)
+    await expect(recordKitchenWaste({ unitId: 'sol', itemId: item.id, qty: 0.1, reason: ' ', by })).rejects.toThrow(/why/)
+  })
+
+  it("Dim's walk-in fridge is overdue until it is read; a reading out of range needs its corrective action", async () => {
+    const by = 'Ivan Kovač'
+    const before = await getFoodSafety('dim')
+    const fridge = before.equipment[0]
+    expect(fridge).toMatchObject({ name: 'Walk-in fridge', overdue: true })
+    expect(before.equipment.filter((entry) => entry.overdue)).toHaveLength(1)
+    expect((await listExceptions()).find((entry) => entry.kind === 'temperature-overdue')).toMatchObject({ unitId: 'dim', severity: 'critical', recordId: fridge.id })
+
+    await expect(recordTemperature({ unitId: 'dim', equipmentId: fridge.id, valueC: fridge.maxC + 3, by })).rejects.toThrow(/Say what was done/)
+    const log = await recordTemperature({ unitId: 'dim', equipmentId: fridge.id, valueC: 3.2, by })
+    expect(log).toMatchObject({ equipmentName: 'Walk-in fridge', valueC: 3.2, outOfRange: false, by })
+    const after = await getFoodSafety('dim')
+    expect(after.equipment.find((entry) => entry.id === fridge.id)).toMatchObject({ overdue: false, outOfRange: false, last: { valueC: 3.2, by } })
+    expect(after.logs[0].id).toBe(log.id)
+    expect((await listExceptions()).some((entry) => entry.kind === 'temperature-overdue')).toBe(false)
+
+    // Sol: the excursion of two days ago is on record with what was done about it.
+    const sol = await getFoodSafety('sol')
+    const excursions = sol.logs.filter((entry) => entry.outOfRange)
+    expect(excursions).toHaveLength(1)
+    expect(excursions[0]).toMatchObject({ equipmentName: 'Line fridge 2' })
+    expect(excursions[0].action).toMatch(/Door seal/)
+    const high = await recordTemperature({ unitId: 'sol', equipmentId: excursions[0].equipmentId, valueC: excursions[0].maxC + 2, action: 'Stock moved to the walk-in fridge', by })
+    expect(high).toMatchObject({ outOfRange: true, action: 'Stock moved to the walk-in fridge' })
+    expect((await getFoodSafety('sol')).equipment.find((entry) => entry.id === high.equipmentId)?.outOfRange).toBe(true)
+  })
+
+  it('a cleaning task done now is due again one period later', async () => {
+    const schedule = (await getFoodSafety('sol')).cleaning
+    expect(schedule.length).toBeGreaterThan(0)
+    // Soonest due first.
+    expect(schedule.map((task) => task.dueAt.getTime())).toEqual([...schedule.map((task) => task.dueAt.getTime())].sort((a, b) => a - b))
+    const task = schedule[0]
+    const done = await completeCleaningTask('sol', task.id, 'Ivan Kovač')
+    expect(done).toMatchObject({ lastDoneAt: NOW, by: 'Ivan Kovač', overdue: false })
+    expect(done.dueAt.getTime() - NOW.getTime()).toBe({ daily: 1, weekly: 7, monthly: 30 }[task.frequency] * DAY)
+    await expect(completeCleaningTask('sol', task.id, 'Ivan Kovač')).rejects.toThrow(/a moment ago/)
   })
 
   it('check in a guest-list entry at the door: attendance and progress go up; a duplicate shows a warning', async () => {

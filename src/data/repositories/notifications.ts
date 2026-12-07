@@ -40,7 +40,7 @@ export function listNotifications(): Promise<NotificationView[]> {
         requires: { action: 'approve', module: 'procurement' },
       }))
     const exceptions: NotificationView[] = findExceptions(world).map((exception) => {
-      const { kind: _kind, recordId: _recordId, ...view } = toExceptionView(exception)
+      const { kind: _kind, recordId: _recordId, recordParam: _recordParam, ...view } = toExceptionView(exception)
       return view
     })
     const rank = { critical: 0, warning: 1, info: 2 }

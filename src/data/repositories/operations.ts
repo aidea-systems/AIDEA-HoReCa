@@ -1,7 +1,7 @@
 import { INCIDENTS } from '../seed/reference'
 import { isOverdue } from '../domain/analysis'
 import { listExceptions as findExceptions } from '../domain/stories'
-import type { Incident, WorkOrder } from '../types/shared'
+import type { Equipment, Incident, WorkOrder } from '../types/shared'
 import type { DemoWorld } from '../types/world'
 import { nextId } from '../store'
 import type { DataCategoryView, LinkTarget, RequiredPermissionView, SeverityView } from './links'
@@ -44,8 +44,34 @@ export interface WorkOrderView {
   assigneeName?: string
   equipment?: { id: string; name: string; location: string }
   roomId?: string
+  /** The room's number, where the unit has rooms. */
+  roomNumber?: string
   completedAt?: Date
   cost?: number
+}
+
+export interface EquipmentView {
+  id: string
+  name: string
+  category: string
+  /** Where it is, in words. */
+  location: string
+  roomId?: string
+  roomNumber?: string
+  serial: string
+  installedAt: Date
+  status: 'in-service' | 'faulty' | 'out-of-service'
+  nextServiceAt: Date
+  serviceOverdue: boolean
+  /** Work orders on it that are not done. */
+  openWorkOrders: number
+  /** Set for cold storage whose temperature is watched. */
+  monitored?: { minC: number; maxC: number; checkEveryHours: number }
+}
+
+export interface EquipmentDetailView extends EquipmentView {
+  /** Newest first. */
+  workOrders: WorkOrderView[]
 }
 
 /** One line of "needs attention" on a unit's home screen. */
@@ -59,12 +85,16 @@ export interface AttentionItemView {
   fallback?: LinkTarget
   category: DataCategoryView
   recordId?: string
+  /** The address parameter its screen opens the record with, when that is not `record`. */
+  recordParam?: string
   requires?: RequiredPermissionView
 }
 
 /* ---------- Helpers ---------- */
 
 const toIncidentView = (incident: Incident): IncidentView => ({ ...incident, followUps: incident.followUps.map((entry) => ({ ...entry })) })
+
+const roomNumberOf = (world: DemoWorld, unitId: string, roomId?: string) => (roomId ? world.hotels[unitId]?.rooms.find((room) => room.id === roomId)?.number : undefined)
 
 function toWorkOrderView(world: DemoWorld, order: WorkOrder, asOf: Date): WorkOrderView {
   const equipment = order.equipmentId ? world.equipment.find((entry) => entry.id === order.equipmentId) : undefined
@@ -84,6 +114,7 @@ function toWorkOrderView(world: DemoWorld, order: WorkOrder, asOf: Date): WorkOr
     assigneeName: order.assigneeId ? world.employees.find((employee) => employee.id === order.assigneeId)?.name : undefined,
     equipment: equipment ? { id: equipment.id, name: equipment.name, location: equipment.location } : undefined,
     roomId: order.roomId,
+    roomNumber: roomNumberOf(world, order.unitId, order.roomId),
     completedAt: order.completedAt,
     cost: order.cost,
   }
@@ -128,6 +159,71 @@ export function listWorkOrders(unitId: string): Promise<WorkOrderView[]> {
   })
 }
 
+function toEquipmentView(world: DemoWorld, equipment: Equipment, asOf: Date): EquipmentView {
+  return {
+    id: equipment.id,
+    name: equipment.name,
+    category: equipment.category,
+    location: equipment.location,
+    roomId: equipment.roomId,
+    roomNumber: roomNumberOf(world, equipment.unitId, equipment.roomId),
+    serial: equipment.serial,
+    installedAt: equipment.installedAt,
+    status: equipment.status,
+    nextServiceAt: equipment.nextServiceAt,
+    serviceOverdue: equipment.nextServiceAt < asOf,
+    openWorkOrders: world.workOrders.filter((order) => order.equipmentId === equipment.id && order.status !== 'done').length,
+    monitored: equipment.monitored ? { ...equipment.monitored } : undefined,
+  }
+}
+
+/** The rooms a fault can be reported against. Empty for a unit without rooms. */
+export function listMaintenanceRooms(unitId: string): Promise<{ id: string; number: string; floor: number }[]> {
+  return read((world) => {
+    unitOf(world, unitId)
+    return (world.hotels[unitId]?.rooms ?? []).map((room) => ({ id: room.id, number: room.number, floor: room.floor }))
+  })
+}
+
+/** The equipment register of a unit. */
+export function listEquipment(unitId: string): Promise<EquipmentView[]> {
+  return read((world, { asOf }) => {
+    unitOf(world, unitId)
+    return world.equipment
+      .filter((equipment) => equipment.unitId === unitId)
+      .map((equipment) => toEquipmentView(world, equipment, asOf))
+      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
+  })
+}
+
+/** One piece of equipment with the work done on it. */
+export function getEquipment(equipmentId: string): Promise<EquipmentDetailView> {
+  return read((world, { asOf }) => {
+    const equipment = found(world.equipment.find((entry) => entry.id === equipmentId), 'The equipment')
+    return {
+      ...toEquipmentView(world, equipment, asOf),
+      workOrders: world.workOrders
+        .filter((order) => order.equipmentId === equipment.id)
+        .sort((a, b) => b.reportedAt.getTime() - a.reportedAt.getTime())
+        .map((order) => toWorkOrderView(world, order, asOf)),
+    }
+  })
+}
+
+/** Moves a work order on: work started, waiting for parts, or done. Finishing the last open order puts the equipment back in service. */
+export function setWorkOrderStatus(orderId: string, status: WorkOrder['status']): Promise<WorkOrderView> {
+  return write((world, { asOf, now }) => {
+    const order = found(world.workOrders.find((entry) => entry.id === orderId), 'The work order')
+    order.status = status
+    order.completedAt = status === 'done' ? now : undefined
+    const equipment = order.equipmentId ? world.equipment.find((entry) => entry.id === order.equipmentId) : undefined
+    if (equipment && status === 'done' && equipment.status === 'faulty' && !world.workOrders.some((other) => other.equipmentId === equipment.id && other.kind === 'fault' && other.status !== 'done')) {
+      equipment.status = 'in-service'
+    }
+    return toWorkOrderView(world, order, asOf)
+  })
+}
+
 /**
  * What needs attention at a unit, for its home screen: the unit's exceptions,
  * and the incidents and faults reported in the last day that are still open.
@@ -138,7 +234,7 @@ export function listUnitAttention(unitId: string, options: { includeRestricted: 
     const since = asOf.getTime() - 24 * HOUR
     const items: AttentionItemView[] = findExceptions(world)
       .filter((exception) => exception.unitId === unitId)
-      .map((exception) => ({ id: exception.id, source: 'exception', severity: exception.severity, sentence: exception.sentence, at: exception.at, target: exception.target, fallback: exception.fallback, category: exception.category, recordId: exception.recordId, requires: exception.requires }))
+      .map((exception) => ({ id: exception.id, source: 'exception', severity: exception.severity, sentence: exception.sentence, at: exception.at, target: exception.target, fallback: exception.fallback, category: exception.category, recordId: exception.recordId, recordParam: exception.recordParam, requires: exception.requires }))
     for (const incident of world.incidents) {
       if (incident.unitId !== unitId || incident.status !== 'open' || incident.reportedAt.getTime() < since) continue
       if (incident.restricted && !options.includeRestricted) continue
@@ -180,6 +276,8 @@ export interface NewIncident {
   title: string
   description: string
   zone?: string
+  /** A security incident. Left out: decided by what the category is known as in the sample data. */
+  restricted?: boolean
   /** Who reports it. */
   by: string
 }
@@ -197,7 +295,7 @@ export function reportIncident(input: NewIncident): Promise<IncidentView> {
       id: nextId(world, 'inc'),
       unitId: unit.id,
       category: input.category,
-      restricted: known?.[1] ?? false,
+      restricted: input.restricted ?? known?.[1] ?? false,
       severity: input.severity,
       zone: input.zone,
       title,

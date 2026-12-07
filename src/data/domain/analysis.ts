@@ -1,5 +1,5 @@
-import type { ClubEvent, GuestListEntry, TemperatureLog } from '../types/industry'
-import type { Equipment, StockCount, StockItem, StockCountLine, Supplier, WorkOrder } from '../types/shared'
+import type { ClubEvent, GuestListEntry, NightclubData, TemperatureLog } from '../types/industry'
+import type { Equipment, Integration, StockCount, StockItem, StockCountLine, Supplier, WorkOrder } from '../types/shared'
 import type { DemoWorld } from '../types/world'
 import { costOfGoodsOnDay, itemIndex, priceHistory } from './costing'
 import { eventStockForecast } from './forecast'
@@ -20,6 +20,15 @@ export function overdueWorkOrders(world: DemoWorld, unitId: string, asOf: Date):
   return world.workOrders.filter((order) => order.unitId === unitId && isOverdue(order, asOf))
 }
 
+/* ---------- Integrations ---------- */
+
+/** When a connector that is failing now first failed. Undefined while it works. */
+export function failedSince(integration: Integration): Date | undefined {
+  if (integration.status !== 'failed') return undefined
+  const failures = integration.runs.filter((run) => run.status === 'failed' && run.at > integration.lastSuccessAt)
+  return failures.length > 0 ? new Date(Math.min(...failures.map((run) => run.at.getTime()))) : integration.lastSuccessAt
+}
+
 /* ---------- Hotel: consumption against the room standard ---------- */
 
 export interface ConsumptionRow {
@@ -30,6 +39,11 @@ export interface ConsumptionRow {
   /** (actual - expected) / expected. */
   variance: number
 }
+
+/** Consumption counts as above standard from 10% over, once the standard allows enough to judge by. */
+export const CONSUMPTION_ALERT = { above: 0.1, minExpected: 50 }
+
+export const isAboveStandard = (row: ConsumptionRow) => row.expected >= CONSUMPTION_ALERT.minExpected && row.variance >= CONSUMPTION_ALERT.above
 
 /** What housekeeping recorded against what the room standards allow, by floor and item. */
 export function roomConsumption(world: DemoWorld, unitId: string): ConsumptionRow[] {
@@ -78,17 +92,33 @@ export interface CountVariance {
   value: number
 }
 
-/** Lines of the latest counts where the count and the books disagree. */
+/**
+ * The most recent count line of every item in every location. A count need not
+ * cover a whole location: an item left out of the latest count keeps the line of
+ * the count before.
+ */
+export function latestCountLines(world: DemoWorld, unitId: string): { count: StockCount; line: StockCountLine }[] {
+  const latest = new Map<string, { count: StockCount; line: StockCountLine }>()
+  for (const count of world.stockCounts) {
+    if (count.unitId !== unitId) continue
+    for (const line of count.lines) {
+      const key = `${count.locationId}|${line.itemId}`
+      const current = latest.get(key)
+      if (!current || count.countedAt > current.count.countedAt) latest.set(key, { count, line })
+    }
+  }
+  return [...latest.values()]
+}
+
+/** The latest count lines where the count and the books disagree. */
 export function countVariances(world: DemoWorld, unitId: string): CountVariance[] {
   const items = itemIndex(world.stockItems)
   const rows: CountVariance[] = []
-  for (const count of latestCounts(world, unitId)) {
-    for (const line of count.lines) {
-      const missing = line.expected - line.counted
-      const item = items.get(line.itemId)
-      if (missing === 0 || !item) continue
-      rows.push({ count, line, item, missing, ofUsage: line.usage > 0 ? missing / line.usage : 0, value: missing * item.cost })
-    }
+  for (const { count, line } of latestCountLines(world, unitId)) {
+    const missing = line.expected - line.counted
+    const item = items.get(line.itemId)
+    if (missing === 0 || !item) continue
+    rows.push({ count, line, item, missing, ofUsage: line.usage > 0 ? missing / line.usage : 0, value: missing * item.cost })
   }
   return rows.sort((a, b) => b.value - a.value)
 }
@@ -230,6 +260,12 @@ export interface PromoterStats {
   guests: number
 }
 
+/** A promoter's lists are flagged from this no-show rate, once they hold enough names to judge by. */
+export const PROMOTER_NO_SHOW_ALERT = { rate: 0.35, minRegistrations: 50 }
+
+export const isPromoterFlagged = (stats: Pick<PromoterStats, 'registrations' | 'noShowRate'>) =>
+  stats.registrations >= PROMOTER_NO_SHOW_ALERT.minRegistrations && stats.noShowRate >= PROMOTER_NO_SHOW_ALERT.rate
+
 const finishedEvents = (events: ClubEvent[], asOf: Date) => new Set(events.filter((event) => event.endsAt <= asOf).map((event) => event.id))
 
 /** Each promoter's guest lists on the nights that have finished. */
@@ -256,6 +292,15 @@ export function promoterStats(world: DemoWorld, unitId: string, asOf: Date): Pro
       guests: arrived.reduce((total, entry) => total + 1 + entry.plusOnes, 0),
     }
   })
+}
+
+/** People through the door of one event: tickets scanned, guest-list arrivals with their plus-ones, and VIP parties that arrived. */
+export function eventAttendance(club: NightclubData, eventId: string): number {
+  let attendance = 0
+  for (const qty of Object.values(club.ticketing.find((entry) => entry.eventId === eventId)?.scanned ?? {})) attendance += qty
+  for (const entry of club.entries) if (entry.eventId === eventId && entry.status === 'checked-in') attendance += 1 + entry.plusOnes
+  for (const table of club.vipReservations) if (table.eventId === eventId && (table.status === 'arrived' || table.status === 'completed')) attendance += table.partySize
+  return attendance
 }
 
 export interface StockCover {

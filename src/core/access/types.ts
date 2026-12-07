@@ -17,6 +17,20 @@ export type Action = 'view' | 'create' | 'edit' | 'approve' | 'manage'
 export type GroupScreen = 'portfolio' | 'compare' | 'exceptions' | 'company'
 export type AdminScreen = 'organization' | 'users' | 'modules' | 'integrations'
 
+/** The names of the group and administration screens, wherever they are written: navigation, titles, links. */
+export const GROUP_SCREEN_LABELS: Record<GroupScreen, string> = {
+  portfolio: 'Portfolio',
+  compare: 'Compare',
+  exceptions: 'Exceptions',
+  company: 'Company',
+}
+export const ADMIN_SCREEN_LABELS: Record<AdminScreen, string> = {
+  organization: 'Organization',
+  users: 'Users and roles',
+  modules: 'Modules',
+  integrations: 'Integrations',
+}
+
 /** What is being accessed. */
 export type Resource =
   /** Opening a unit at all. */
@@ -43,6 +57,8 @@ export interface RoleTemplate {
   label: string
   /** Platform roles exist in every industry; industry roles belong to a pack. */
   kind: 'platform' | 'industry'
+  /** One sentence on what the role is for. */
+  summary: string
   modules: readonly string[] | '*'
   categories: readonly DataCategory[] | '*'
   actions: readonly Action[] | '*'

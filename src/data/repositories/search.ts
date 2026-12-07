@@ -101,7 +101,8 @@ export function searchEntities(query: string, scope: { unitIds?: string[]; perUn
         id: event.id,
         title: event.name,
         subtitle: `${formatDayMonth(event.businessDate)} · ${LABEL(event.status)}`,
-        target: { kind: 'unit', path: 'events' },
+        // Every event has a page of its own.
+        target: { kind: 'unit', path: `events/${event.id}` },
         category: 'operational',
       }), (event) => nearest(event.doorsAt))
     }

@@ -7,6 +7,7 @@ import { Input } from '@/design/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/design/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/design/ui/table'
 
+import { DefinitionPopover, type KpiDefinition } from './DefinitionPopover'
 import { EmptyState } from './EmptyState'
 import { ErrorState } from './ErrorState'
 import { LoadingRegion, SkeletonRows } from './Skeleton'
@@ -18,6 +19,8 @@ export interface DataTableColumn<Row> {
   cell: (row: Row) => ReactNode
   /** Makes the column sortable. */
   sortValue?: (row: Row) => string | number | Date | null | undefined
+  /** For a column that carries a measure: the "i" in its header explains it. */
+  definition?: KpiDefinition
   align?: 'left' | 'right'
   /** Hidden below the md breakpoint. The value must still be reachable in the drawer. */
   hideOnPhone?: boolean
@@ -231,22 +234,27 @@ export function DataTable<Row>({
                         column.className,
                       )}
                     >
-                      {column.sortValue ? (
-                        <button
-                          type="button"
-                          onClick={() => toggleSort(column.id)}
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded-sm font-medium hover:text-foreground',
-                            sorted && 'text-foreground',
-                            column.align === 'right' && 'flex-row-reverse',
-                          )}
-                        >
-                          {column.header}
-                          <SortIcon className={cn('size-3.5', !sorted && 'opacity-60')} aria-hidden />
-                        </button>
-                      ) : (
-                        column.header
-                      )}
+                      <span className={cn('inline-flex items-center gap-0.5', column.align === 'right' && 'flex-row-reverse')}>
+                        {column.sortValue ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleSort(column.id)}
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-sm font-medium hover:text-foreground',
+                              sorted && 'text-foreground',
+                              column.align === 'right' && 'flex-row-reverse',
+                            )}
+                          >
+                            {column.header}
+                            <SortIcon className={cn('size-3.5', !sorted && 'opacity-60')} aria-hidden />
+                          </button>
+                        ) : (
+                          column.header
+                        )}
+                        {column.definition ? (
+                          <DefinitionPopover label={column.header} definition={column.definition} align={column.align === 'right' ? 'end' : 'start'} />
+                        ) : null}
+                      </span>
                     </TableHead>
                   )
                 })}

@@ -209,7 +209,8 @@ export function QuadrantChart({
         >
           {ORDER.map((key) => (
             <span key={key} className={cn('absolute p-1.5 text-xs font-medium text-muted-foreground', CORNER[key])}>
-              {quadrants[key]}
+              {/* On the surface colour, so a dividing line that runs near a corner does not strike through the name. */}
+              <span className="rounded-sm bg-surface px-1 py-0.5">{quadrants[key]}</span>
             </span>
           ))}
         </div>

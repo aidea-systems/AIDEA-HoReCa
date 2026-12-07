@@ -91,7 +91,8 @@ export function FloorPlan({
   const [ownArea, setOwnArea] = useState<string | undefined>(undefined)
   const activeAreaId = areaId ?? ownArea ?? areas[0]?.id
   const resolved = resolveStatus(status, tables.length === 0)
-  const shell = cn('rounded-lg border border-border bg-surface', className)
+  // min-w-0: as a grid or flex child the plan scrolls inside its own frame instead of widening the page.
+  const shell = cn('min-w-0 rounded-lg border border-border bg-surface', className)
 
   if (resolved === 'loading') {
     return (

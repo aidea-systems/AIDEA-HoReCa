@@ -28,7 +28,7 @@ export function NotBuiltYet({
         <EmptyState
           icon={Hammer}
           title={`This screen is built in Phase ${phase}`}
-          description="The route, its navigation item and its access rules already work. The screen itself is not part of Phase 0."
+          description="The route, its navigation item and its access rules already work. The screen itself arrives with that phase."
         />
       </div>
       {children}

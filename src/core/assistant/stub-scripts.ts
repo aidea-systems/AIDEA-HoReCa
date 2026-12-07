@@ -1,9 +1,10 @@
 import type { AssistantScript } from '@/core/packs'
 
 /**
- * Phase 0 stand-in. The real suggested questions come from each pack
- * (`pack.assistant`, taken from the PRD examples) and, for the group layer,
- * from Phase 2. These exist so the panel can be seen working end to end.
+ * Phase 0 stand-in for a unit whose pack has no questions yet. The real ones
+ * come from each pack (`pack.assistant`, taken from the PRD examples) as the
+ * industry applications are built. The group layer has its own, read from the
+ * sample data (`listGroupAssistantAnswers`).
  */
 export const STUB_UNIT_SCRIPTS: AssistantScript[] = [
   {
@@ -53,56 +54,5 @@ export const STUB_UNIT_SCRIPTS: AssistantScript[] = [
     ],
     completeness: 'Tasks are live sample data.',
     reportPath: 'tasks',
-  },
-]
-
-export const STUB_GROUP_SCRIPTS: AssistantScript[] = [
-  {
-    id: 'stub-group-target',
-    question: 'Which business unit is furthest behind target?',
-    answer: 'One unit is 11% behind its revenue target for the month. The other eight are within 4% of theirs.',
-    period: 'Month to date',
-    sources: [
-      { label: 'Units on or near target', value: '8 of 9' },
-      { label: 'Largest gap', value: '11%' },
-    ],
-    completeness: 'One unit has an import gap of 3 hours today.',
-    reportPath: 'compare',
-  },
-  {
-    id: 'stub-group-exceptions',
-    question: 'What is open across the group right now?',
-    answer: 'Ten exceptions are open in six units. Three are critical: a failed import, an overdue temperature check and a room out of order.',
-    period: 'Now',
-    sources: [
-      { label: 'Open exceptions', value: '10' },
-      { label: 'Critical', value: '3' },
-    ],
-    completeness: 'Exceptions come from all nine units.',
-    reportPath: 'exceptions',
-  },
-  {
-    id: 'stub-group-labour',
-    question: 'How does labour cost share compare across units?',
-    answer: 'Labour cost share ranges from 24% to 34%. The cafes sit lowest and the hotel highest, as expected for their models.',
-    period: 'Last 30 days',
-    sources: [
-      { label: 'Lowest', value: '24%' },
-      { label: 'Highest', value: '34%' },
-    ],
-    completeness: 'Schedules are complete; actual hours are estimated from them.',
-    reportPath: 'compare',
-  },
-  {
-    id: 'stub-group-improved',
-    question: 'Which unit improved most this month?',
-    answer: 'One restaurant is up 9% on last month, helped by a fuller weekend book. Group revenue is up 3%.',
-    period: 'Month to date against last month',
-    sources: [
-      { label: 'Best change', value: '+9%' },
-      { label: 'Group change', value: '+3%' },
-    ],
-    completeness: 'All units imported to yesterday.',
-    reportPath: '',
   },
 ]

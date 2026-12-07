@@ -1,25 +1,25 @@
 import { createBrowserRouter, Outlet } from 'react-router'
 
+import { Integrations, Modules, Organization, Users } from '@/apps/admin'
+import { Compare, Exceptions, Portfolio } from '@/apps/group'
+
 import { Crash } from './dev/Crash'
 import { LazyPatternGallery } from './dev/LazyPatternGallery'
 import { NoAccess } from './pages/NoAccess'
-import { NotBuiltYet } from './pages/NotBuiltYet'
 import { NotFound } from './pages/NotFound'
 import { RouteError } from './pages/RouteError'
+import { SignIn } from './pages/SignIn'
 import { AdminIndex, CompanyRoute, RequireAdmin, RequireGroup, RootRedirect } from './routes/guards'
-import { LoginPending } from './routes/LoginPending'
 import { UnitApp } from './routes/UnitApp'
 import { AppShell } from './shell/AppShell'
 
-const GROUP_CONTEXT = 'Navela Group · Group layer'
-const ADMIN_CONTEXT = 'Navela Group · Administration'
-
 /**
  * Routes per spec 5.4. Deep links work on reload because the context is read
- * from the URL. Screens that later phases build render NotBuiltYet for now.
+ * from the URL. The group layer and Administration are built; the screens of a
+ * unit arrive with the later phases and render NotBuiltYet until then.
  */
 export const router = createBrowserRouter([
-  { path: '/login', element: <LoginPending />, errorElement: <RouteError standalone /> },
+  { path: '/login', element: <SignIn />, errorElement: <RouteError standalone /> },
   {
     // Internal gallery of the shared patterns. Removed from the production build in Phase 7.
     path: '/dev/patterns',
@@ -27,6 +27,7 @@ export const router = createBrowserRouter([
     element: <LazyPatternGallery />,
   },
   {
+    // Everything below needs someone to be signed in: the shell sends the rest to /login.
     element: <AppShell />,
     errorElement: <RouteError standalone />,
     children: [
@@ -37,18 +38,18 @@ export const router = createBrowserRouter([
         children: [
           { path: '/', element: <RootRedirect /> },
 
-          { path: '/group', element: <RequireGroup screen="portfolio"><NotBuiltYet title="Portfolio" context={GROUP_CONTEXT} phase={2} /></RequireGroup> },
-          { path: '/group/compare', element: <RequireGroup screen="compare"><NotBuiltYet title="Compare" context={GROUP_CONTEXT} phase={2} /></RequireGroup> },
-          { path: '/group/exceptions', element: <RequireGroup screen="exceptions"><NotBuiltYet title="Exceptions" context={GROUP_CONTEXT} phase={2} /></RequireGroup> },
+          { path: '/group', element: <RequireGroup screen="portfolio"><Portfolio /></RequireGroup> },
+          { path: '/group/compare', element: <RequireGroup screen="compare"><Compare /></RequireGroup> },
+          { path: '/group/exceptions', element: <RequireGroup screen="exceptions"><Exceptions /></RequireGroup> },
           { path: '/group/companies/:companyId', element: <CompanyRoute /> },
 
           { path: '/unit/:unitId/*', element: <UnitApp /> },
 
           { path: '/admin', element: <AdminIndex /> },
-          { path: '/admin/organization', element: <RequireAdmin screen="organization"><NotBuiltYet title="Organization" context={ADMIN_CONTEXT} phase={2} /></RequireAdmin> },
-          { path: '/admin/users', element: <RequireAdmin screen="users"><NotBuiltYet title="Users and roles" context={ADMIN_CONTEXT} phase={2} /></RequireAdmin> },
-          { path: '/admin/modules', element: <RequireAdmin screen="modules"><NotBuiltYet title="Modules" context={ADMIN_CONTEXT} phase={2} /></RequireAdmin> },
-          { path: '/admin/integrations', element: <RequireAdmin screen="integrations"><NotBuiltYet title="Integrations" context={ADMIN_CONTEXT} phase={2} /></RequireAdmin> },
+          { path: '/admin/organization', element: <RequireAdmin screen="organization"><Organization /></RequireAdmin> },
+          { path: '/admin/users', element: <RequireAdmin screen="users"><Users /></RequireAdmin> },
+          { path: '/admin/modules', element: <RequireAdmin screen="modules"><Modules /></RequireAdmin> },
+          { path: '/admin/integrations', element: <RequireAdmin screen="integrations"><Integrations /></RequireAdmin> },
 
           { path: '/no-access', element: <NoAccess /> },
           { path: '/dev/crash', element: <Crash /> },

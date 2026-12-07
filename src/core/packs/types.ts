@@ -1,8 +1,10 @@
 import type { LucideIcon } from 'lucide-react'
 import type { RouteObject } from 'react-router'
 
-import type { DataCategory, RoleTemplate } from '@/core/access/types'
+import type { Action, DataCategory, RoleTemplate } from '@/core/access/types'
 import type { AccentToken } from '@/design/tokens/accent'
+
+import type { ModuleConfig } from './modules'
 
 export const INDUSTRY_IDS = ['hotel', 'cafe', 'restaurant', 'nightclub'] as const
 export type IndustryId = (typeof INDUSTRY_IDS)[number]
@@ -61,19 +63,28 @@ export interface MetricDefinition {
   source: string
 }
 
-/** Per shared module: enabled, columns, labels, options. Designed in Phase 3. */
-export type ModuleConfig = Record<string, { enabled: boolean; options?: Record<string, unknown> }>
-
-export interface AssistantScript {
+/** A question the assistant offers inside a unit (spec 5.5). The wording and where "Open report" leads belong to the pack. */
+export interface AssistantQuestion {
+  /** Names the answer: the repository works it out from the unit's sample data and it is joined by this id. */
   id: string
   question: string
+  /** Relative to the current context: where "Open report" leads. */
+  reportPath: string
+  /** The tab of that screen the figures are on. */
+  reportTab?: string
+  /** The kind of data the answer reveals. A persona who may not see it is not offered the question. */
+  category?: DataCategory
+  /** Set when only someone who may do this should be offered it: figures about every promoter are for the people who manage promoters. */
+  requires?: { action: Action; module: string }
+}
+
+/** A question with its sample answer: what the assistant panel shows. */
+export interface AssistantScript extends AssistantQuestion {
   answer: string
   /** Reporting period in words. */
   period: string
   sources: { label: string; value: string }[]
   completeness: string
-  /** Relative to the current context: where "Open report" leads. */
-  reportPath: string
 }
 
 /** Each industry application is a pack: one file that configures everything shared (spec 3.2). */
@@ -89,9 +100,13 @@ export interface IndustryPack {
   metrics: MetricDefinition[]
   modules: ModuleConfig
   roles: RoleTemplate[]
-  assistant: AssistantScript[]
+  /** The suggested questions of the application, from its PRD. */
+  assistant: AssistantQuestion[]
   /** Industry-only screens, mounted under /unit/:unitId. */
   routes: RouteObject[]
 }
 
 export type PackRegistry = Record<IndustryId, IndustryPack>
+
+/** "Hotel" from "AIDEA Hotel": the industry as a plain word, for lists that mix applications. */
+export const industryName = (pack: Pick<IndustryPack, 'label'>) => pack.label.replace(/^AIDEA /, '')

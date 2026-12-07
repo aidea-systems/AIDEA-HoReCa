@@ -405,9 +405,9 @@ export const PERFORMERS = [
 export const PROMOTER_NAMES = ['Ivo Tadić', 'Sara Galić', 'Bruno Jelić', 'Lea Brkić', 'Karlo Uzelac', 'Tena Mandić', 'Roko Klarić']
 
 export const VIP_PACKAGES = [
-  { id: 'silver', name: 'Silver', minimumSpend: 300, includes: 'Table for up to 6, one bottle with mixers' },
-  { id: 'gold', name: 'Gold', minimumSpend: 600, includes: 'Table for up to 8, two bottles with mixers, table host' },
-  { id: 'platinum', name: 'Platinum', minimumSpend: 1200, includes: 'Stage-side table for up to 10, champagne on arrival, dedicated host' },
+  { id: 'silver', name: 'Silver', minimumSpend: 300, includes: 'Table for up to 6, one bottle with mixers', guests: 6 },
+  { id: 'gold', name: 'Gold', minimumSpend: 600, includes: 'Table for up to 8, two bottles with mixers, table host', guests: 8 },
+  { id: 'platinum', name: 'Platinum', minimumSpend: 1200, includes: 'Stage-side table for up to 10, champagne on arrival, dedicated host', guests: 10 },
 ]
 
 export const TICKET_TIERS = [

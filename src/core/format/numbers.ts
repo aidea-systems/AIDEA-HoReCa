@@ -1,8 +1,9 @@
 /* English interface text, EUR (CLAUDE.md hard rules). en-IE writes €1,234.50. */
 const LOCALE = 'en-IE'
 
-const money = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'EUR' })
-const moneyWhole = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
+// signDisplay 'negative': a settled balance that rounds to zero reads €0.00, never -€0.00.
+const money = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'EUR', signDisplay: 'negative' })
+const moneyWhole = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0, signDisplay: 'negative' })
 const number = new Intl.NumberFormat(LOCALE)
 
 /** €1,234.50. Pass `whole` for headline figures: €1,235. */

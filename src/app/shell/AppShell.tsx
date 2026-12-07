@@ -1,6 +1,6 @@
-import { Outlet } from 'react-router'
+import { Navigate, Outlet } from 'react-router'
 
-import { PersonasProvider, usePersonasQuery } from '@/core/access'
+import { PersonasProvider, usePersonasQuery, useSignedIn } from '@/core/access'
 import { OrgProvider, useAccentSync, useCurrentContext, useOrganizationQuery } from '@/core/context'
 import { ErrorState, LoadingRegion, Skeleton, SkeletonText } from '@/design/patterns'
 
@@ -60,9 +60,12 @@ function ShellSkeleton() {
 }
 
 export function AppShell() {
+  const signedIn = useSignedIn()
   const query = useOrganizationQuery()
   const personas = usePersonasQuery()
 
+  // Nobody has signed in yet: the application starts at the sign-in screen (spec 8.1).
+  if (!signedIn) return <Navigate to="/login" replace />
   if (query.isPending || personas.isPending) return <ShellSkeleton />
   if (query.isError || personas.isError || personas.data.length === 0) {
     return (

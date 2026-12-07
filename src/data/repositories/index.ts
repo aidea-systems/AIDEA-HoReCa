@@ -10,10 +10,51 @@ export * from './demo'
 export { listExceptions, type ExceptionView } from './exceptions'
 export * from './notifications'
 export * from './search'
+export { getGroupPerformance, type ConsolidatedView, type GroupPerformanceView, type PeriodFiguresView, type UnitImportView, type UnitPerformanceView, type UtilizationKindView } from './group'
+export * from './integrations'
+export * from './assistant'
 export * from './hotel'
+export * from './hotel-insights'
 export * from './restaurant'
+export * from './restaurant-kitchen'
 export * from './nightclub'
 export * from './procurement'
 export * from './inventory'
 export * from './operations'
+export {
+  getSalesBreakdown,
+  getSalesHeatmap,
+  getSalesImport,
+  getSalesOverview,
+  getTradingDay,
+  listProducts,
+  type ProductListView,
+  type ProductView,
+  type SalesBreakdownBy,
+  type SalesBreakdownRowView,
+  type SalesDayView,
+  type SalesFiguresView,
+  type SalesHeatmapView,
+  type SalesImportView,
+  type SalesOverviewView,
+  type TradingDayView,
+  type TradingHourView,
+} from './sales'
+export * from './recipes'
+export * from './team'
+export {
+  getPerson,
+  listCampaigns,
+  listPeople,
+  listSegments,
+  type CampaignView,
+  type PersonProfileView,
+  type PersonTimelineEntryView,
+  type PersonView,
+  type SegmentView,
+} from './people'
+export * from './tasks'
+export * from './finance'
+export * from './feedback'
+export * from './reports'
 export { ActionError, NotFoundError } from './runtime'

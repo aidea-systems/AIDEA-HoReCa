@@ -67,6 +67,8 @@ export interface FolioLine {
   department: FolioDepartment
   description: string
   amount: number
+  /** A split bill: the second bill of the stay. Absent means the first. */
+  bill?: 1 | 2
 }
 
 export interface FolioPayment {
@@ -77,6 +79,7 @@ export interface FolioPayment {
   method: 'card' | 'cash' | 'bank transfer'
   amount: number
   kind: 'deposit' | 'payment'
+  bill?: 1 | 2
 }
 
 export interface HousekeepingTask {
@@ -257,6 +260,8 @@ export interface TemperatureLog {
   at: Date
   valueC: number
   by: string
+  /** What was done about a reading out of range. */
+  action?: string
 }
 
 export interface CleaningTask {
@@ -316,6 +321,8 @@ export interface VipPackage {
   /** A reference figure only. No spend is recorded or charged here (spec 1). */
   minimumSpend: number
   includes: string
+  /** The largest party the package is sold for: a table needs at least this many seats. */
+  guests: number
 }
 
 export type ClubEventStatus = 'planned' | 'announced' | 'on sale' | 'live' | 'closed' | 'reviewed'

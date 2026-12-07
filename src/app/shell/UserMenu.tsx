@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Monitor, Moon, RotateCcw, Smartphone, Sun, UserRound } from 'lucide-react'
+import { LogOut, Monitor, Moon, RotateCcw, Sun, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
@@ -25,6 +25,8 @@ import {
 } from '@/design/ui/dropdown-menu'
 import { resetDemoData } from '@/data/repositories'
 
+import { PersonaSummary } from './PersonaSummary'
+
 const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
   { value: 'dark', label: 'Dark', icon: Moon },
@@ -38,12 +40,13 @@ const initials = (name: string) =>
     .slice(0, 2)
     .join('')
 
-/** User menu: persona switcher, theme, reset demo data (spec 5.1). */
+/** User menu: persona switcher, theme, reset demo data (spec 5.1), and the way back to the sign-in screen. */
 export function UserMenu() {
   const persona = usePersona()
   const personas = usePersonas()
   const disabled = useDisabledModules()
   const setPersona = useSessionStore((state) => state.setPersona)
+  const signOut = useSessionStore((state) => state.signOut)
   const theme = useThemeStore((state) => state.preference)
   const setTheme = useThemeStore((state) => state.setPreference)
   const org = useOrg()
@@ -99,13 +102,7 @@ export function UserMenu() {
               <DropdownMenuRadioGroup value={persona.id} onValueChange={switchPersona}>
                 {personas.map((entry) => (
                   <DropdownMenuRadioItem key={entry.id} value={entry.id} className="items-start max-md:min-h-11">
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-1.5 text-sm text-foreground">
-                        {entry.label}
-                        {entry.device === 'phone' ? <Smartphone className="size-3.5 text-muted-foreground" aria-label="Phone flow" /> : null}
-                      </span>
-                      <span className="block text-xs text-muted-foreground">{entry.summary}</span>
-                    </span>
+                    <PersonaSummary persona={entry} />
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
@@ -126,6 +123,17 @@ export function UserMenu() {
         <DropdownMenuItem onSelect={() => void reset()} className="max-md:min-h-11">
           <RotateCcw aria-hidden />
           Reset demo data
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            // Back to the sign-in screen. Demo data is kept: only the persona is forgotten.
+            signOut()
+            void navigate('/login')
+          }}
+          className="max-md:min-h-11"
+        >
+          <LogOut aria-hidden />
+          Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

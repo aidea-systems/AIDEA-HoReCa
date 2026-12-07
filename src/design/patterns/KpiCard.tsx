@@ -1,22 +1,13 @@
-import { ArrowDownRight, ArrowUpRight, Info, Minus } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { cn } from '@/design/lib/utils'
-import { Button } from '@/design/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/design/ui/popover'
 import { Skeleton } from '@/design/ui/skeleton'
 
+import { DefinitionPopover, type KpiDefinition } from './DefinitionPopover'
 import { LoadingRegion } from './Skeleton'
 import { StatusChip } from './StatusChip'
 import type { AsyncStateProps } from './state'
-
-/** The PRDs require every KPI to explain itself. All four fields are mandatory. */
-export interface KpiDefinition {
-  definition: string
-  source: string
-  calculatedAt: string
-  completeness: string
-}
 
 export interface KpiChange {
   /** Already formatted, with its sign: "+4.2%". */
@@ -82,31 +73,13 @@ export function KpiCard({
 
   return (
     <section data-slot="kpi-card" data-status={resolved} aria-label={label} className={shell}>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <h3 className="truncate text-sm font-medium text-muted-foreground">{label}</h3>
+      <div className="flex items-start justify-between gap-2">
+        {/* A label is never cut short: beside an "Estimate" chip in a narrow card it wraps instead. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 className="text-sm font-medium text-muted-foreground">{label}</h3>
           {estimate ? <StatusChip label="Estimate" size="sm" /> : null}
         </div>
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className="-mr-1.5 -mt-1 text-muted-foreground" aria-label={`About ${label}`}>
-              <Info aria-hidden />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="w-80 p-4">
-            <p className="text-base font-medium">{label}</p>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">Definition</dt>
-              <dd>{definition.definition}</dd>
-              <dt className="text-muted-foreground">Source</dt>
-              <dd>{definition.source}</dd>
-              <dt className="text-muted-foreground">Calculated</dt>
-              <dd>{definition.calculatedAt}</dd>
-              <dt className="text-muted-foreground">Completeness</dt>
-              <dd>{definition.completeness}</dd>
-            </dl>
-          </PopoverContent>
-        </Popover>
+        <DefinitionPopover label={label} definition={definition} className="-mr-1.5 -mt-1" />
       </div>
 
       {resolved === 'error' ? (
@@ -129,7 +102,9 @@ export function KpiCard({
         </div>
       ) : (
         <>
-          <p className="text-2xl font-semibold tracking-tight text-foreground">{value}</p>
+          <p data-slot="kpi-value" className="text-2xl font-semibold tracking-tight text-foreground">
+            {value}
+          </p>
           {change && ChangeIcon ? (
             <p className="flex flex-wrap items-center gap-x-1.5 text-sm">
               <span className={cn('inline-flex items-center gap-0.5 font-medium', SENTIMENT_COLOUR[change.sentiment])}>

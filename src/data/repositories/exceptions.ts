@@ -18,6 +18,8 @@ export interface ExceptionView {
   category: DataCategoryView
   /** The record behind it, when there is one. */
   recordId?: string
+  /** The address parameter its screen opens the record with, when that is not `record`. */
+  recordParam?: string
   requires?: RequiredPermissionView
 }
 
@@ -32,6 +34,7 @@ export const toExceptionView = (exception: Exception): ExceptionView => ({
   fallback: exception.fallback,
   category: exception.category,
   recordId: exception.recordId,
+  recordParam: exception.recordParam,
   requires: exception.requires,
 })
 
